@@ -323,6 +323,10 @@ async function startCapture(originWindow) {
           width: intersection.width * bounds.width / physicalBounds.width,
           height: intersection.height * bounds.height / physicalBounds.height,
           id: item.id, title: item.title,
+          className: typeof item.className === 'string' ? item.className : '',
+          processName: typeof item.processName === 'string' ? item.processName : '',
+          processId: Number.isInteger(item.processId) ? item.processId : 0,
+          bounds: { x: item.x, y: item.y, width: item.width, height: item.height },
         }]
       })
       const pooled = ensureOverlay(display)
@@ -466,13 +470,29 @@ function installIpc() {
     const item = captures.get(win.webContents.id)
     if (item && item.context.sessionId === sessionId) cancelCapture()
   })
-  trustedHandler('capture:complete', ['capture'], async (win, rect, sessionId) => {
+  const activeCapture = (win, sessionId) => {
     const item = captures.get(win.webContents.id)
-    if (!item || captureSession !== item.session || item.context.sessionId !== sessionId) throw new Error('截图会话已结束')
+    return item && captureSession === item.session && item.context.sessionId === sessionId ? item : null
+  }
+  trustedHandler('capture:focus', ['capture'], (win, sessionId) => {
+    if (activeCapture(win, sessionId) && !win.isFocused()) win.focus()
+  })
+  trustedHandler('capture:nudge-cursor', ['capture'], async (win, dx, dy, sessionId) => {
+    if (![dx, dy].every(value => Number.isInteger(value) && Math.abs(value) <= 10)) throw new Error('光标移动距离无效')
+    return !!activeCapture(win, sessionId) && (dx !== 0 || dy !== 0) && await helper.request('cursor', { dx, dy }) === true
+  })
+  trustedHandler('capture:copy-color', ['capture'], (win, text, sessionId) => {
+    if (typeof text !== 'string' || !/^(#[0-9A-F]{6}|RGB\((\d{1,3}), (\d{1,3}), (\d{1,3})\))$/.test(text)) throw new Error('色号格式无效')
+    if (!activeCapture(win, sessionId)) throw new Error('截图会话已结束')
+    clipboard.writeText(text)
+  })
+  trustedHandler('capture:complete', ['capture'], async (win, rect, sessionId) => {
+    const item = activeCapture(win, sessionId)
+    if (!item) throw new Error('截图会话已结束')
     const pixels = selectionToPixels(rect, item.display.bounds, item.image.getSize())
     const image = item.image.crop(pixels)
     finishSession(item.session)
-    await openPreview(image, { editing: settingsStore.snapshot().captureOpenEditor })
+    await openPreview(image, { editing: true })
   })
   trustedHandler('preview:get', ['preview'], win => {
     const data = previews.get(win.webContents.id)

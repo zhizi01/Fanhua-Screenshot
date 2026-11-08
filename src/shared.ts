@@ -1,5 +1,12 @@
 export interface Rect { x: number; y: number; width: number; height: number }
-export interface WindowRegion extends Rect { title: string; id: string }
+export interface WindowRegion extends Rect {
+  title: string
+  id: string
+  className?: string
+  processName?: string
+  processId?: number
+  bounds?: Rect
+}
 export interface CaptureContext {
   sessionId?: string
   cursor?: { x: number; y: number }
@@ -50,7 +57,6 @@ export interface AppSettings {
   captureShortcut: string
   startupNotification: boolean
   contextMenuEnabled: boolean
-  captureOpenEditor: boolean
   ocrLanguage: string
   translationDirection: TranslationDirection
   imageFormat: ImageFormat | 'pdf'
@@ -120,6 +126,9 @@ export interface DesktopAPI {
   captureReady(sessionId?: string): Promise<void>
   completeCapture(rect: Rect, sessionId?: string): Promise<void>
   cancelCapture(sessionId?: string): Promise<void>
+  focusCapture(sessionId?: string): Promise<void>
+  nudgeCursor(dx: number, dy: number, sessionId?: string): Promise<boolean>
+  copyColor(text: string, sessionId?: string): Promise<void>
   getPreview(): Promise<Screenshot>
   setPinned(pinned: boolean): Promise<boolean>
   setEditing(editing: boolean): Promise<void>

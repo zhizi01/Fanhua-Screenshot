@@ -202,10 +202,6 @@ onBeforeUnmount(() => { disposed = true; loadRequest++; stateRequest++; unsubscr
           <AButton v-if="state?.contextMenu.available && state.contextMenu.registered > 0 && !state.contextMenu.enabled && !state.contextMenu.legacyMachine && !state.contextMenu.conflict" size="small" :disabled="busy" aria-label="清理残留右键菜单" @click="update({ contextMenuEnabled: false }, 'contextMenuEnabled')">关闭残留右键入口</AButton>
           <p v-if="state?.contextMenu.conflict" class="inline-warning">检测到同名右键菜单冲突，请先处理其他安装版本的菜单。</p>
           <p v-if="state?.contextMenu.legacyMachine" class="inline-note">检测到旧版为所有用户安装的右键菜单，请通过对应范围的新版本安装程序清理旧注册。</p>
-          <div class="setting-row">
-            <div><label>截图后直接进入编辑</label><p>关闭时先预览，再按需添加标注。</p></div>
-            <ASwitch aria-label="截图后直接进入编辑" :checked="settings.captureOpenEditor" :disabled="busy" :loading="savingKey === 'captureOpenEditor'" @change="value => update({ captureOpenEditor: Boolean(value) }, 'captureOpenEditor')" />
-          </div>
           <CaptureShortcutSetting :saved-shortcut="settings.captureShortcut || 'Alt+A'" :active-shortcut="state?.shortcut || settings.captureShortcut || 'Alt+A'" :registered="state?.shortcutRegistered" :reason="state?.shortcutReason" :busy="busy" :applying="savingKey === 'captureShortcut'" :retrying="savingKey === 'shortcut'" @apply="value => update({ captureShortcut: value }, 'captureShortcut')" @retry="retryShortcut" />
           <p class="page-note">截图和打开文件都从系统托盘进入；双击托盘图标可打开设置。</p>
         </div>

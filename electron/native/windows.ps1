@@ -13,6 +13,9 @@ using System.Runtime.InteropServices;
 public class FanhuaWindow {
   public string id;
   public string title;
+  public string className;
+  public string processName;
+  public int processId;
   public int x;
   public int y;
   public int width;
@@ -22,7 +25,13 @@ public class FanhuaWindow {
 public static class FanhuaNative {
   private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr state);
   [StructLayout(LayoutKind.Sequential)] private struct RECT { public int left, top, right, bottom; }
+  [StructLayout(LayoutKind.Sequential)] private struct POINT { public int x, y; }
   [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr state);
+  [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+  [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+  [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+  [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
   [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
@@ -56,8 +65,34 @@ public static class FanhuaNative {
       (!String.IsNullOrWhiteSpace(className) ? className : "\u672a\u547d\u540d\u7a97\u53e3");
   }
 
+  public static bool NudgeCursor(int dx, int dy) {
+    POINT point;
+    return GetCursorPos(out point) && SetCursorPos(point.x + dx, point.y + dy);
+  }
+
+  private static string ProcessName(uint processId, Dictionary<uint, string> cache) {
+    string name;
+    if (cache.TryGetValue(processId, out name)) return name;
+    name = "";
+    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+    if (process != IntPtr.Zero) {
+      try {
+        var path = new StringBuilder(1024);
+        int size = path.Capacity;
+        if (QueryFullProcessImageName(process, 0, path, ref size)) {
+          string full = path.ToString(0, size);
+          name = full.Substring(full.LastIndexOf('\\') + 1);
+        }
+      } finally { CloseHandle(process); }
+    }
+    cache[processId] = name;
+    return name;
+  }
+
   public static FanhuaWindow[] List(int excludedProcessId) {
     var result = new List<FanhuaWindow>();
+    var processNames = new Dictionary<uint, string>();
     EnumWindows(delegate(IntPtr hwnd, IntPtr state) {
       if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
       uint processId;
@@ -76,7 +111,11 @@ public static class FanhuaNative {
       RECT rect;
       if (GetFrame(hwnd, 9, out rect, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(hwnd, out rect)) return true;
       if (rect.right - rect.left < 2 || rect.bottom - rect.top < 2) return true;
-      result.Add(new FanhuaWindow { id = hwnd.ToInt64().ToString(), title = DisplayTitle(title.ToString(), className), x = rect.left, y = rect.top, width = rect.right - rect.left, height = rect.bottom - rect.top });
+      result.Add(new FanhuaWindow {
+        id = hwnd.ToInt64().ToString(), title = DisplayTitle(title.ToString(), className), className = className,
+        processName = ProcessName(processId, processNames), processId = (int)processId,
+        x = rect.left, y = rect.top, width = rect.right - rect.left, height = rect.bottom - rect.top
+      });
       return true;
     }, IntPtr.Zero);
     return result.ToArray();
@@ -91,6 +130,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     $request = $line | ConvertFrom-Json
     switch ($request.command) {
       'windows' { $data = @([FanhuaNative]::List([int]$request.excludeProcessId)) }
+      'cursor' { $data = [FanhuaNative]::NudgeCursor([int]$request.dx, [int]$request.dy) }
       'fonts' {
         $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         # WPF exposes OpenType/DirectWrite families and localized aliases, unlike

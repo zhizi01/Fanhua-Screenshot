@@ -5,10 +5,11 @@ const { randomUUID } = require('node:crypto')
 const { DEFAULT_SHORTCUT, normalizeShortcut } = require('./shortcut.cjs')
 
 const DEFAULT_SETTINGS = Object.freeze({
-  startupNotification: true, contextMenuEnabled: false, captureOpenEditor: false, captureShortcut: DEFAULT_SHORTCUT,
+  startupNotification: true, contextMenuEnabled: false, captureShortcut: DEFAULT_SHORTCUT,
   ocrLanguage: 'auto', translationDirection: 'en-zh', imageFormat: 'png', imageQuality: 92, pdfScope: 'all',
   editor: Object.freeze({ font: 'Microsoft YaHei UI', size: 28, color: '#ef5c68', markerStyle: 'number', markerHeadSize: 50, arrowLineWidth: 4, arrowHeadSize: 22, shapeLineWidth: 3, shapeBorderStyle: 'solid', mosaicStrength: 18 }),
 })
+const RETIRED_SETTINGS = Object.freeze(['captureOpenEditor'])
 const MAX_SETTINGS_BYTES = 64 * 1024
 const clone = value => JSON.parse(JSON.stringify(value))
 const record = value => !!value && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
@@ -21,7 +22,7 @@ const editorValidators = {
   shapeBorderStyle: value => ['solid', 'dashed', 'dotted'].includes(value), mosaicStrength: value => numeric(value, 4, 64),
 }
 const validators = {
-  startupNotification: value => typeof value === 'boolean', contextMenuEnabled: value => typeof value === 'boolean', captureOpenEditor: value => typeof value === 'boolean',
+  startupNotification: value => typeof value === 'boolean', contextMenuEnabled: value => typeof value === 'boolean',
   ocrLanguage: value => typeof value === 'string' && /^[A-Za-z0-9-]{2,40}$/.test(value),
   translationDirection: value => ['en-zh', 'zh-en'].includes(value), imageFormat: value => ['png', 'jpeg', 'webp', 'bmp', 'pdf'].includes(value),
   imageQuality: value => numeric(value, 10, 100), pdfScope: value => ['all', 'current'].includes(value),
@@ -71,7 +72,9 @@ function createSettingsStore({ directory, contextMenu, shortcut, fileSystem = fs
         const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length))
         const data = JSON.parse(content)
         if (!record(data) || data.version !== 1 || !record(data.settings)) throw new Error('设置文件版本或格式无效')
-        value = merge(DEFAULT_SETTINGS, validatePatch(data.settings))
+        const stored = { ...data.settings }
+        for (const key of RETIRED_SETTINGS) delete stored[key]
+        value = merge(DEFAULT_SETTINGS, validatePatch(stored))
       } catch (error) {
         if (error.code !== 'ENOENT') loadError = '无法读取已保存的设置，当前使用默认值；请检查设置目录权限或重新保存设置'
       } finally { await handle?.close().catch(() => {}) }
