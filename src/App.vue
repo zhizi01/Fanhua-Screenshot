@@ -13,7 +13,18 @@ const view = views[route as keyof typeof views] || views.settings
 </script>
 
 <template>
-  <AConfigProvider :locale="zhCN" :theme="{ token: { colorPrimary: '#7860d2', colorText: '#2b2933', fontFamily: '&quot;Segoe UI&quot;, &quot;Microsoft YaHei UI&quot;, sans-serif', borderRadius: 9, controlHeight: 36 } }">
+  <AConfigProvider
+    :locale="zhCN"
+    :theme="{
+      token: {
+        colorPrimary: '#7860d2',
+        colorText: '#2b2933',
+        fontFamily: '&quot;Segoe UI&quot;, &quot;Microsoft YaHei UI&quot;, sans-serif',
+        borderRadius: 9,
+        controlHeight: 36,
+      },
+    }"
+  >
     <component :is="view" />
   </AConfigProvider>
 </template>

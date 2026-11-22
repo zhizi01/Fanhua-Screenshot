@@ -4,9 +4,7 @@ const path = require('node:path')
 const readline = require('node:readline')
 
 class NativeHelper {
-  constructor({ spawnProcess = spawn, platform = process.platform } = {}) {
-    this.spawnProcess = spawnProcess
-    this.platform = platform
+  constructor() {
     this.child = null
     this.pending = new Map()
     this.nextId = 0
@@ -15,14 +13,20 @@ class NativeHelper {
   }
 
   start() {
-    if (this.platform !== 'win32') return Promise.reject(new Error('当前系统不支持原生窗口识别'))
+    if (process.platform !== 'win32') return Promise.reject(new Error('当前系统不支持原生窗口识别'))
     if (this.ready) return this.ready
     this.ready = new Promise((resolve, reject) => {
-      const scriptPath = path.join(__dirname, 'native', 'windows.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep)
-      const child = this.spawnProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      })
+      const scriptPath = path
+        .join(__dirname, 'native', 'windows.ps1')
+        .replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep)
+      const child = spawn(
+        'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+        {
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
+      )
       this.child = child
       let ready = false
       let failed = false
@@ -30,7 +34,9 @@ class NativeHelper {
       const timeout = setTimeout(() => {
         fail(new Error('窗口识别服务启动超时'))
       }, 10000)
-      child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString('utf8')).slice(-4000) })
+      child.stderr.on('data', chunk => {
+        stderr = (stderr + chunk.toString('utf8')).slice(-4000)
+      })
       const lines = readline.createInterface({ input: child.stdout })
       lines.on('line', line => {
         if (failed) return
@@ -48,7 +54,9 @@ class NativeHelper {
           clearTimeout(pending.timer)
           if (message.error) pending.reject(new Error(message.error))
           else pending.resolve(message.data)
-        } catch { /* Only JSON protocol messages are handled. */ }
+        } catch {
+          /* Only JSON protocol messages are handled. */
+        }
       })
       const fail = error => {
         if (failed) return
@@ -61,7 +69,11 @@ class NativeHelper {
           pending.reject(error)
           this.pending.delete(id)
         }
-        if (this.child === child) { this.child = null; this.ready = null; this.failChild = null }
+        if (this.child === child) {
+          this.child = null
+          this.ready = null
+          this.failChild = null
+        }
         lines.close()
         if (!child.killed && child.exitCode === null) child.kill()
       }
@@ -95,7 +107,9 @@ class NativeHelper {
         child.stdin.write(JSON.stringify({ id, command, ...extra }) + '\n', error => {
           if (error) fail(error)
         })
-      } catch (error) { fail(error) }
+      } catch (error) {
+        fail(error)
+      }
     })
   }
 

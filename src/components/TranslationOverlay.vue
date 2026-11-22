@@ -11,20 +11,22 @@ let frame = 0
 let disposed = false
 
 function fitText() {
-  const container = surface.value, probe = measure.value
+  const container = surface.value,
+    probe = measure.value
   if (!container || !probe) return
   // Keep the minimum readable on screen. A small/very dense source region can
   // show an ellipsis; the complete translation remains in the linked sidebar.
   const width = Math.max(1, container.clientWidth - 8)
   const height = Math.max(1, container.clientHeight - 4)
   const minimum = 11
-  const preferred = Math.min(48, Math.max(minimum, props.sourceLineHeight * props.scale * .78))
+  const preferred = Math.min(48, Math.max(minimum, props.sourceLineHeight * props.scale * 0.78))
   probe.style.width = `${width}px`
   const fits = (size: number) => {
     probe.style.fontSize = `${size}px`
-    return probe.scrollHeight <= height + .5 && probe.scrollWidth <= width + .5
+    return probe.scrollHeight <= height + 0.5 && probe.scrollWidth <= width + 0.5
   }
-  let low = minimum, high = preferred
+  let low = minimum,
+    high = preferred
   if (!fits(minimum)) high = minimum
   else {
     for (let step = 0; step < 7; step++) {
@@ -41,14 +43,24 @@ function scheduleFit() {
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(fitText)
 }
-watch(() => [props.text, props.scale, props.sourceLineHeight], () => { void nextTick(scheduleFit) }, { flush: 'post' })
+watch(
+  () => [props.text, props.scale, props.sourceLineHeight],
+  () => {
+    void nextTick(scheduleFit)
+  },
+  { flush: 'post' },
+)
 onMounted(() => {
   observer = new ResizeObserver(scheduleFit)
   if (surface.value) observer.observe(surface.value)
   scheduleFit()
   void document.fonts.ready.then(scheduleFit)
 })
-onBeforeUnmount(() => { disposed = true; observer?.disconnect(); cancelAnimationFrame(frame) })
+onBeforeUnmount(() => {
+  disposed = true
+  observer?.disconnect()
+  cancelAnimationFrame(frame)
+})
 </script>
 
 <template>
@@ -59,8 +71,44 @@ onBeforeUnmount(() => { disposed = true; observer?.disconnect(); cancelAnimation
 </template>
 
 <style scoped>
-.translation-overlay{position:absolute;inset:0;box-sizing:border-box;display:flex;align-items:center;padding:2px 4px;overflow:hidden;pointer-events:none;background:rgba(255,255,255,.97);color:#42364f;font-family:'Microsoft YaHei UI','Segoe UI',sans-serif;font-weight:500}
-.overlay-copy,.overlay-measure{line-height:1.18;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;text-align:left;letter-spacing:normal}
-.overlay-copy{display:-webkit-box;-webkit-box-orient:vertical;width:100%;max-height:100%;overflow:hidden}
-.overlay-measure{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;min-height:0;height:auto;font-size:12px}
+.translation-overlay {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.97);
+  color: #42364f;
+  font-family: 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+  font-weight: 500;
+}
+.overlay-copy,
+.overlay-measure {
+  line-height: 1.18;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: left;
+  letter-spacing: normal;
+}
+.overlay-copy {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.overlay-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  min-height: 0;
+  height: auto;
+  font-size: 12px;
+}
 </style>

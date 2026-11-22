@@ -36,7 +36,13 @@ ConvertTo-Json -InputObject @($candidates | Select-Object -Unique) -Compress
 `
 
 async function validExecutable(file) {
-  if (typeof file !== 'string' || !path.isAbsolute(file) || file.length > 32760 || !EXECUTABLE_NAME.test(path.basename(file))) return false
+  if (
+    typeof file !== 'string' ||
+    !path.isAbsolute(file) ||
+    file.length > 32760 ||
+    !EXECUTABLE_NAME.test(path.basename(file))
+  )
+    return false
   let handle
   try {
     const stat = await fs.stat(file)
@@ -45,51 +51,87 @@ async function validExecutable(file) {
     const header = Buffer.alloc(2)
     await handle.read(header, 0, 2, 0)
     return header.toString('ascii') === 'MZ'
-  } catch { return false }
-  finally { await handle?.close().catch(() => {}) }
+  } catch {
+    return false
+  } finally {
+    await handle?.close().catch(() => {})
+  }
 }
 
-async function discoverLocalSend(env = process.env) {
+async function discoverLocalSend() {
+  const env = process.env
   const candidates = []
   try {
-    const { stdout } = await runFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(DISCOVERY_SCRIPT, 'utf16le').toString('base64')], {
-      windowsHide: true, timeout: 7000, maxBuffer: 128 * 1024, encoding: 'utf8',
-    })
+    const { stdout } = await runFile(
+      'powershell.exe',
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        Buffer.from(DISCOVERY_SCRIPT, 'utf16le').toString('base64'),
+      ],
+      {
+        windowsHide: true,
+        timeout: 7000,
+        maxBuffer: 128 * 1024,
+        encoding: 'utf8',
+      },
+    )
     const result = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (Array.isArray(result)) candidates.push(...result)
-  } catch { /* Portable installations remain selectable through the file dialog. */ }
-  for (const root of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.LOCALAPPDATA]) {
+  } catch {
+    /* Portable installations remain selectable through the file dialog. */
+  }
+  for (const root of [
+    env.ProgramFiles,
+    env['ProgramFiles(x86)'],
+    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'),
+    env.LOCALAPPDATA,
+  ]) {
     if (root) candidates.push(path.join(root, 'LocalSend', 'localsend_app.exe'))
   }
   for (const file of [...new Set(candidates)]) if (await validExecutable(file)) return path.resolve(file)
   return null
 }
 
-function launchLocalSend(executable, imagePath, spawnProcess = spawn) {
+function launchLocalSend(executable, imagePath) {
   return new Promise((resolve, reject) => {
-    let child, settled = false, timer
+    let child,
+      settled = false,
+      timer
     const finish = error => {
       if (settled) return
-      settled = true; clearTimeout(timer)
+      settled = true
+      clearTimeout(timer)
       child?.unref()
       error ? reject(error) : resolve()
     }
     try {
-      child = spawnProcess(executable, [imagePath], {
-        cwd: path.dirname(executable), shell: false, windowsHide: true, detached: true, stdio: 'ignore',
+      child = spawn(executable, [imagePath], {
+        cwd: path.dirname(executable),
+        shell: false,
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
       })
       child.once('error', () => finish(new Error('无法启动 LocalSend，请检查主程序位置或重新安装 LocalSend')))
-      child.once('spawn', () => { timer = setTimeout(() => finish(), 750) })
+      child.once('spawn', () => {
+        timer = setTimeout(() => finish(), 750)
+      })
       child.once('exit', (code, signal) => {
         // A second LocalSend instance exits successfully after forwarding the
         // argument to the existing GUI. Do not treat that normal path as failure.
         finish(code === 0 && !signal ? undefined : new Error('LocalSend 启动失败，请确认它可以正常打开'))
       })
-    } catch { finish(new Error('无法启动 LocalSend，请重新选择主程序')) }
+    } catch {
+      finish(new Error('无法启动 LocalSend，请重新选择主程序'))
+    }
   })
 }
 
-function createLocalSendService({ app, dialog, nativeImage, platform = process.platform, discover = discoverLocalSend, spawnProcess = spawn }) {
+function createLocalSendService({ app, dialog, nativeImage }) {
+  const platform = process.platform
   const directory = path.resolve(app.getPath('temp'), 'fanhua-localsend')
   const settings = path.resolve(app.getPath('userData'), 'localsend.json')
   let busy = false
@@ -110,7 +152,8 @@ function createLocalSendService({ app, dialog, nativeImage, platform = process.p
       const file = path.resolve(directory, entry.name)
       if (path.dirname(file) !== directory) continue
       const stat = await fs.lstat(file).catch(() => null)
-      if (stat?.isFile() && !stat.isSymbolicLink() && now - stat.mtimeMs > MAX_AGE) await fs.unlink(file).catch(() => {})
+      if (stat?.isFile() && !stat.isSymbolicLink() && now - stat.mtimeMs > MAX_AGE)
+        await fs.unlink(file).catch(() => {})
     }
   }
 
@@ -129,12 +172,21 @@ function createLocalSendService({ app, dialog, nativeImage, platform = process.p
       }
       if (length > 16 * 1024) throw new Error('oversize settings')
       const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length)))
-      if (value.version !== 1 || typeof value.executable !== 'string' || !path.isAbsolute(value.executable) || !EXECUTABLE_NAME.test(path.basename(value.executable)) || /[\r\n\0]/.test(value.executable)) throw new Error('invalid path')
+      if (
+        value.version !== 1 ||
+        typeof value.executable !== 'string' ||
+        !path.isAbsolute(value.executable) ||
+        !EXECUTABLE_NAME.test(path.basename(value.executable)) ||
+        /[\r\n\0]/.test(value.executable)
+      )
+        throw new Error('invalid path')
       return value.executable
     } catch (error) {
       if (error.code === 'ENOENT') return null
       throw new Error('无法读取已保存的 LocalSend 位置，请在设置 → 共享中重新选择程序或恢复自动查找')
-    } finally { await handle?.close().catch(() => {}) }
+    } finally {
+      await handle?.close().catch(() => {})
+    }
   }
 
   async function rememberExecutable(executable) {
@@ -144,32 +196,46 @@ function createLocalSendService({ app, dialog, nativeImage, platform = process.p
       await fs.mkdir(path.dirname(settings), { recursive: true })
       const handle = await fs.open(temporary, 'wx')
       owned = true
-      try { await handle.writeFile(JSON.stringify({ version: 1, executable }) + '\n', 'utf8'); await handle.sync() }
-      finally { await handle.close() }
+      try {
+        await handle.writeFile(JSON.stringify({ version: 1, executable }) + '\n', 'utf8')
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
       await fs.rename(temporary, settings)
-    } catch { throw new Error('无法保存 LocalSend 主程序位置，请检查设置目录权限后重试') }
-    finally { if (owned) await fs.unlink(temporary).catch(() => {}) }
+    } catch {
+      throw new Error('无法保存 LocalSend 主程序位置，请检查设置目录权限后重试')
+    } finally {
+      if (owned) await fs.unlink(temporary).catch(() => {})
+    }
   }
 
-  async function getSettings() { return { executable: await storedExecutable() } }
+  async function getSettings() {
+    return { executable: await storedExecutable() }
+  }
 
   async function chooseExecutable(win) {
     if (platform !== 'win32') throw new Error('LocalSend 设置目前仅支持 Windows 桌面版')
     const selected = await dialog.showOpenDialog(win, {
       title: '选择已安装的 LocalSend 主程序',
-      buttonLabel: '使用 LocalSend', properties: ['openFile'],
+      buttonLabel: '使用 LocalSend',
+      properties: ['openFile'],
       filters: [{ name: 'LocalSend 主程序', extensions: ['exe'] }],
     })
     if (selected.canceled || !selected.filePaths[0]) return null
     const file = path.resolve(selected.filePaths[0])
-    if (!await validExecutable(file)) throw new Error('请选择 LocalSend 主程序 localsend_app.exe，而不是安装包或卸载程序')
+    if (!(await validExecutable(file)))
+      throw new Error('请选择 LocalSend 主程序 localsend_app.exe，而不是安装包或卸载程序')
     await rememberExecutable(file)
     return { executable: file }
   }
 
   async function resetExecutable() {
-    try { await fs.unlink(settings) }
-    catch (error) { if (error.code !== 'ENOENT') throw new Error('无法恢复 LocalSend 自动查找，请检查设置目录权限后重试') }
+    try {
+      await fs.unlink(settings)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('无法恢复 LocalSend 自动查找，请检查设置目录权限后重试')
+    }
     return { executable: null }
   }
 
@@ -179,8 +245,8 @@ function createLocalSendService({ app, dialog, nativeImage, platform = process.p
       if (await validExecutable(configured)) return configured
       throw new Error('设置中的 LocalSend 主程序已失效，请在设置 → 共享中重新选择，或恢复自动查找')
     }
-    const known = await discover()
-    if (known && await validExecutable(known)) return known
+    const known = await discoverLocalSend()
+    if (known && (await validExecutable(known))) return known
     throw new Error('未找到 LocalSend，请先安装，或在设置 → 共享中选择已安装的主程序')
   }
 
@@ -201,15 +267,23 @@ function createLocalSendService({ app, dialog, nativeImage, platform = process.p
       const fileName = `繁花有图-${timestamp}-${randomUUID()}.png`
       file = path.join(directory, fileName)
       await fs.writeFile(file, bytes, { flag: 'wx' })
-      await launchLocalSend(executable, file, spawnProcess)
+      await launchLocalSend(executable, file)
       return { canceled: false, fileName }
     } catch (error) {
       if (file) await fs.unlink(file).catch(() => {})
       throw error
-    } finally { busy = false }
+    } finally {
+      busy = false
+    }
   }
 
-  return { initialize, share, getSettings, chooseExecutable: win => changeSettings(() => chooseExecutable(win)), resetExecutable: () => changeSettings(resetExecutable) }
+  return {
+    initialize,
+    share,
+    getSettings,
+    chooseExecutable: win => changeSettings(() => chooseExecutable(win)),
+    resetExecutable: () => changeSettings(resetExecutable),
+  }
 }
 
-module.exports = { createLocalSendService, discoverLocalSend, validExecutable, launchLocalSend }
+module.exports = { createLocalSendService }

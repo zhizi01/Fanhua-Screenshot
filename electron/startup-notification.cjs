@@ -9,8 +9,16 @@ function startupBody(shortcut = 'Alt+A', registered = true) {
 }
 
 function createStartupNotifier({ Notification, openSettings, icon, onError = () => {} }) {
-  let attempted = false, disposed = false, notification
-  function report(error) { try { onError(error) } catch { /* Notifications never interrupt startup. */ } }
+  let attempted = false,
+    disposed = false,
+    notification
+  function report(error) {
+    try {
+      onError(error)
+    } catch {
+      /* Notifications never interrupt startup. */
+    }
+  }
   return {
     show({ enabled, shortcutRegistered, shortcut = 'Alt+A' }) {
       if (attempted || disposed) return false
@@ -18,16 +26,32 @@ function createStartupNotifier({ Notification, openSettings, icon, onError = () 
       if (!enabled) return false
       try {
         if (!Notification.isSupported()) return false
-        notification = new Notification({ id: 'startup', groupId: 'fanhua', title: '繁花有图', body: startupBody(shortcut, shortcutRegistered), icon, silent: true })
-        notification.on('click', () => { if (!disposed) Promise.resolve().then(openSettings).catch(report) })
+        notification = new Notification({
+          id: 'startup',
+          groupId: 'fanhua',
+          title: '繁花有图',
+          body: startupBody(shortcut, shortcutRegistered),
+          icon,
+          silent: true,
+        })
+        notification.on('click', () => {
+          if (!disposed) Promise.resolve().then(openSettings).catch(report)
+        })
         notification.on('failed', (_event, error) => report(error || new Error('系统未能显示启动通知')))
         notification.show()
         return true
-      } catch (error) { report(error); return false }
+      } catch (error) {
+        report(error)
+        return false
+      }
     },
     dispose() {
       disposed = true
-      try { notification?.close() } catch (error) { report(error) }
+      try {
+        notification?.close()
+      } catch (error) {
+        report(error)
+      }
       notification = undefined
     },
   }

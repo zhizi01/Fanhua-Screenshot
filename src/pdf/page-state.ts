@@ -8,7 +8,11 @@ export interface PdfPageState {
 }
 
 export function copyPageDocument(document: EditorDocument): EditorDocument {
-  return { layers: cloneLayers(document.layers), watermark: { ...document.watermark } }
+  return {
+    layers: cloneLayers(document.layers),
+    watermark: { ...document.watermark },
+    ...(document.image ? { image: document.image } : {}),
+  }
 }
 
 /** Keep editable page data and undo stacks, never a document's rendered images. */

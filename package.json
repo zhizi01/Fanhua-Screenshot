@@ -1,6 +1,6 @@
 {
   "name": "fanhua-screenshot",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "private": true,
   "os": [
     "win32"
@@ -25,6 +25,8 @@
     "dev": "node scripts/windows-target.cjs && npm run pdf:prepare && node scripts/dev.mjs",
     "dev:web": "npm run pdf:prepare && vite --host 127.0.0.1",
     "typecheck": "vue-tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "build": "node scripts/windows-target.cjs && npm run pdf:prepare && npm run typecheck && vite build",
     "start": "node scripts/windows-target.cjs && electron .",
     "pdf:prepare": "node scripts/prepare-pdf-assets.mjs",
@@ -48,6 +50,7 @@
     "@vitejs/plugin-vue": "^6.0.10",
     "electron": "^45.2.1",
     "electron-builder": "^26.18.0",
+    "prettier": "3.10.1",
     "typescript": "~5.9.3",
     "vite": "^8.3.5",
     "vue-tsc": "^3.3.14"

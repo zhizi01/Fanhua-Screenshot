@@ -1,4 +1,9 @@
-export interface Rect { x: number; y: number; width: number; height: number }
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
 export interface WindowRegion extends Rect {
   title: string
   id: string
@@ -19,6 +24,7 @@ export interface CaptureContext {
   windows: WindowRegion[]
   windowDetectionAvailable: boolean
 }
+export type CaptureAction = 'edit' | 'copy' | 'localsend'
 export interface Screenshot {
   id: string
   dataUrl: string
@@ -40,7 +46,15 @@ export interface AppState {
   contextMenu: ContextMenuState
   settingsError?: string
 }
-export interface ContextMenuState { available: boolean; enabled: boolean; registered: number; total: number; legacyMachine: boolean; conflict: boolean; reason?: string }
+export interface ContextMenuState {
+  available: boolean
+  enabled: boolean
+  registered: number
+  total: number
+  legacyMachine: boolean
+  conflict: boolean
+  reason?: string
+}
 export interface EditorPreferences {
   font: string
   size: number
@@ -58,7 +72,7 @@ export interface AppSettings {
   startupNotification: boolean
   contextMenuEnabled: boolean
   ocrLanguage: string
-  translationDirection: TranslationDirection
+  translationDirection: TranslationMode
   imageFormat: ImageFormat | 'pdf'
   imageQuality: number
   pdfScope: 'all' | 'current'
@@ -66,21 +80,74 @@ export interface AppSettings {
 }
 export type SettingsPatch = Partial<Omit<AppSettings, 'editor'>> & { editor?: Partial<EditorPreferences> }
 export type ImageFormat = 'png' | 'jpeg' | 'webp' | 'bmp'
-export interface ImageSaveOptions { format: ImageFormat; quality?: number }
-export interface ExportOptions { format: ImageFormat | 'pdf'; quality?: number; scope?: 'current' | 'all' }
-export interface PdfSaveOptions { pageCount: number; name?: string }
-export interface PdfPageInput { dataUrl: string; widthPoints: number; heightPoints: number }
-export type ImageCopyMode = 'png' | 'deskflow'
-export interface ImageCopyResult { format: 'png' | 'jpeg'; quality?: number; bytes: number }
-export interface OcrLine { text: string; bounds: Rect }
-export interface OcrParagraph { id: string; text: string; bounds: Rect; lines: OcrLine[] }
-export interface OcrResult { text: string; lines: OcrLine[]; paragraphs: OcrParagraph[]; language: string; width: number; height: number }
-export interface OcrCapabilities { available: boolean; languages: { tag: string; name: string }[]; reason?: string }
+export interface ImageSaveOptions {
+  format: ImageFormat
+  quality?: number
+}
+export interface ExportOptions {
+  format: ImageFormat | 'pdf'
+  quality?: number
+  scope?: 'current' | 'all'
+}
+export interface PdfSaveOptions {
+  pageCount: number
+  name?: string
+}
+export interface PdfPageInput {
+  dataUrl: string
+  widthPoints: number
+  heightPoints: number
+}
+export interface ImageCopyResult {
+  format: 'png'
+  bytes: number
+}
+export interface OcrLine {
+  text: string
+  bounds: Rect
+}
+export interface OcrParagraph {
+  id: string
+  text: string
+  bounds: Rect
+  lines: OcrLine[]
+}
+export interface OcrResult {
+  text: string
+  lines: OcrLine[]
+  paragraphs: OcrParagraph[]
+  language: string
+  width: number
+  height: number
+}
+export interface OcrCapabilities {
+  available: boolean
+  languages: { tag: string; name: string }[]
+  reason?: string
+}
 export type TranslationDirection = 'en-zh' | 'zh-en'
-export interface TranslationParagraph { id: string; sourceText: string; text: string }
-export interface TranslationRequest { requestId: string; direction: TranslationDirection; paragraphs: { id: string; text: string }[] }
-export interface TranslationResult { requestId: string; direction: TranslationDirection; paragraphs: TranslationParagraph[] }
-export interface TranslationCapabilities { available: boolean; directions: TranslationDirection[]; reason?: string }
+/** uto detects each paragraph's language and translates to the other one. */
+export type TranslationMode = 'auto' | TranslationDirection
+export interface TranslationParagraph {
+  id: string
+  sourceText: string
+  text: string
+}
+export interface TranslationRequest {
+  requestId: string
+  direction: TranslationDirection
+  paragraphs: { id: string; text: string }[]
+}
+export interface TranslationResult {
+  requestId: string
+  direction: TranslationDirection
+  paragraphs: TranslationParagraph[]
+}
+export interface TranslationCapabilities {
+  available: boolean
+  directions: TranslationDirection[]
+  reason?: string
+}
 export interface TranslationProgress {
   requestId: string
   direction: TranslationDirection
@@ -89,7 +156,17 @@ export interface TranslationProgress {
   paragraph?: TranslationParagraph
   status: 'loading' | 'translating' | 'done'
 }
-export type WatermarkPlacement = 'top-left' | 'top-center' | 'top-right' | 'center-left' | 'center' | 'center-right' | 'bottom-left' | 'bottom-center' | 'bottom-right' | 'tile'
+export type WatermarkPlacement =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'center-left'
+  | 'center'
+  | 'center-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'tile'
 export interface WatermarkConfig {
   enabled: boolean
   kind: 'text' | 'image'
@@ -107,7 +184,12 @@ export interface WatermarkConfig {
   margin: number
   spacing: number
 }
-export interface WatermarkPreset { id: string; name: string; config: WatermarkConfig; updatedAt: string }
+export interface WatermarkPreset {
+  id: string
+  name: string
+  config: WatermarkConfig
+  updatedAt: string
+}
 export interface DesktopAPI {
   getAppState(): Promise<AppState>
   getSettings(): Promise<AppSettings>
@@ -124,7 +206,7 @@ export interface DesktopAPI {
   getCaptureContext(): Promise<CaptureContext | null>
   onCaptureContext(callback: (context: CaptureContext | null) => void): () => void
   captureReady(sessionId?: string): Promise<void>
-  completeCapture(rect: Rect, sessionId?: string): Promise<void>
+  completeCapture(rect: Rect, sessionId?: string, action?: CaptureAction): Promise<void>
   cancelCapture(sessionId?: string): Promise<void>
   focusCapture(sessionId?: string): Promise<void>
   nudgeCursor(dx: number, dy: number, sessionId?: string): Promise<boolean>
@@ -138,7 +220,7 @@ export interface DesktopAPI {
   appendPdfPage(jobId: string, page: PdfPageInput): Promise<void>
   finishPdfSave(jobId: string): Promise<{ canceled: boolean; filePath?: string }>
   cancelPdfSave(jobId: string): Promise<void>
-  copyImage(dataUrl: string, mode?: ImageCopyMode): Promise<ImageCopyResult>
+  copyImage(dataUrl: string): Promise<ImageCopyResult>
   shareViaLocalSend(dataUrl: string): Promise<{ canceled: boolean; fileName?: string }>
   getLocalSendSettings(): Promise<{ executable: string | null }>
   chooseLocalSendExecutable(): Promise<{ executable: string | null } | null>
@@ -157,4 +239,8 @@ export interface DesktopAPI {
   saveWatermarkPreset(preset: { id?: string; name: string; config: WatermarkConfig }): Promise<WatermarkPreset>
   deleteWatermarkPreset(id: string): Promise<void>
 }
-declare global { interface Window { fanhua?: DesktopAPI } }
+declare global {
+  interface Window {
+    fanhua?: DesktopAPI
+  }
+}

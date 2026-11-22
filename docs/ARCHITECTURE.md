@@ -2,7 +2,7 @@
 
 ## 桌面交互
 
-正式版本 0.26.1 采用桌面工具流程：程序默认只保留系统托盘和全局快捷键，不自动显示主窗口。托盘打开的是紧凑设置窗口；截图选区确认后进入独立编辑窗口，工具栏和属性栏默认展开，可以同时保留多张截图。OCR 与中英译文使用图片右侧的独立段落栏，译文同步覆盖原图识别区域；保存格式和水印使用就地弹窗，复制和共享使用紧凑下拉菜单。图片支持 Windows 资源管理器入口和画布内部的右键菜单。
+正式版本 0.27.0 采用桌面工具流程：程序默认只保留系统托盘和全局快捷键，不自动显示主窗口。托盘打开的是紧凑设置窗口；截图选区确认后进入独立编辑窗口，工具栏和属性栏默认展开，可以同时保留多张截图。OCR 与中英译文使用图片右侧的独立段落栏，译文同步覆盖原图识别区域；保存格式和水印使用就地弹窗，复制为单独按钮，共享使用紧凑下拉菜单。图片支持 Windows 资源管理器入口和画布内部的右键菜单。
 
 内部路由仅有 `settings`、`capture`、`preview`。常规启动不创建设置窗口；托盘菜单、双击托盘、重复启动或编辑器齿轮按需创建／聚焦同一个设置窗口。
 
@@ -15,7 +15,7 @@
 | PDF 渲染 | `src/pdf/document.ts`、`scripts/prepare-pdf-assets.mjs` | 按需加载 PDF.js、本地 worker/字体/CMap、逐页渲染、限制大页与取消。 |
 | PDF 编辑与保存 | `src/pdf/page-state.ts`、`PdfPageBar.vue`、`electron/pdf.cjs` | 独立页面编辑及历史、页导航、逐页合成、受窗口身份约束的 PDF 保存会话。 |
 | 桌面功能 | `electron/features.cjs` | 字体缓存、格式校验与保存、文字剪贴板、图片水印导入及存档持久化。 |
-| 图片复制与共享 | `src/components/ShareActions.vue`、`electron/image-clipboard.cjs`、`electron/localsend.cjs` | PNG／DeskFlow JPEG 复制、格式校验、LocalSend 查找和合成图片交接。 |
+| 图片复制与共享 | `src/components/ShareActions.vue`、`electron/image-clipboard.cjs`、`electron/localsend.cjs` | PNG 复制、格式校验、LocalSend 查找和合成图片交接。 |
 | 预加载桥 | `electron/preload.cjs` | 通过 `contextBridge` 暴露明确的 `window.fanhua` 方法。 |
 | 共享类型 | `src/shared.ts` | 截图上下文、窗口矩形、图片信息和桌面 API 契约。 |
 | 设置视图 | `src/views/SettingsView.vue` | 启动与系统集成、编辑默认值、保存与识别、LocalSend 路径。 |
@@ -174,7 +174,9 @@ OCR 返回 `lines` 和 `paragraphs`，每个段落具有 ID、文字、原图像
 
 段落文字可单独修正，修正只影响识别结果与文字复制，不改动图像或图层。关闭侧栏隐藏识别框，但保留当前预览窗口内的结果、已选段落和修正；识别完成时即使侧栏已关闭，也缓存本次结果，重新打开不会重复识别。主动重新识别读取同一原图，替换旧段落及手动修正文字。窗口卸载递增请求号，防止迟到结果更新已关闭的视图。
 
-`electron/ocr.cjs` 先查询 Windows `OcrEngine` 和内置模型可用性。选定语言在系统中可用时优先调用 Windows；中英文原生能力不可用或识别失败时，可回退到内置 Tesseract.js。其他识别语言依赖系统安装情况。`auto` 优先原生简体中文；若没有原生中文且内置模型可用，使用中英离线模型；两者均不可用时才选系统首个语言。离线自动识别使用 `eng+chi_sim`，明确选择英语时只使用 `eng`。
+`electron/ocr.cjs` 先查询 Windows `OcrEngine` 和内置模型可用性。选定语言在系统中可用时优先调用 Windows；中英文原生能力不可用或识别失败时，可回退到内置 Tesseract.js。其他识别语言依赖系统安装情况。`auto` 优先原生简体中文；若没有原生中文且内置模型可用，使用中英离线模型；两者均不可用时才选系统首个语言。离线自动识别使用 `eng+chi_sim`，明确选择英语时只使用 `eng`。自动识别的结果若基本为拉丁字母（汉字不超过字母数的 4%），会用英文识别器（Windows `en-*` 或离线 `eng`）再识别一次并采用非空结果，避免中文识别器把英文单词粘连或误识为汉字。
+
+识别前由 `prepareImage` 使用 Electron `nativeImage` 预处理：把（预乘）透明像素合成到白底、转为灰度以去除 ClearType 彩边，并在像素预算内（Windows 2400 万、离线 1200 万像素）用最高质量滤镜放大 2 倍；离线引擎另外对平均亮度较低的深色界面反色。实测 12 px 界面文字，2 倍灰度对 Windows 中文识别效果最好，3～4 倍没有进一步提升。返回坐标按放大倍数换算回原图。Tesseract 使用 `user_defined_dpi=300` 和 `preserve_interword_spaces=1`。
 
 Windows 路径通过隐藏 PowerShell 进程调用 WinRT。超过系统 OCR 尺寸上限的图像按原始分辨率分块，并保留 96 像素重叠；返回的行坐标加回分块偏移。主进程消除重叠重复行、保留英文空格并清理汉字间多余空格，然后按阅读顺序输出。临时 PNG 放在专用临时目录，进程结束后清理。
 
@@ -182,7 +184,7 @@ Windows 路径通过隐藏 PowerShell 进程调用 WinRT。超过系统 OCR 尺�
 
 ## 中英本地翻译
 
-`src/services/translation.ts` 管理 OCR 段落的翻译状态。用户明确选择 `en-zh` 或 `zh-en`，可翻译全部或单段；逐段进度带请求编号、方向、段落 ID、原文和译文。界面仅接收当前图片、当前请求、同一方向且原文仍一致的结果。编辑原文使对应旧译文失效；重新 OCR、换方向、关闭识别栏或卸载视图会取消在途翻译。已完成译文可复制，保存图片不经过此状态。
+`src/services/translation.ts` 管理 OCR 段落的翻译状态。顶部“翻译”按钮一键打开识别栏、按需识别并自动翻译全部段落。方向模式为 `auto`、`en-zh` 或 `zh-en`：`auto` 按段落统计汉字与英文单词数判断语言并译为另一种语言；固定方向时，已是目标语言的段落被跳过并保留原文。待翻译段落进入队列，按方向分组依次提交（每组一个请求）；逐段进度带请求编号、方向、段落 ID、原文和译文。界面仅接收当前图片、当前请求、同一方向且原文仍一致的结果。新的识别结果立即排队翻译；手动修改原文使旧译文失效，停顿约 0.9 秒后自动重译，若该段正在翻译则中止并与未完成段落一起重新排队。重新 OCR、换方向、关闭识别栏或卸载视图会取消在途翻译。“覆盖原图”开关只控制图片上的译文遮罩。已完成译文可复制，保存图片不经过此状态。
 
 `TranslationOverlay` 位于 OCR 区域 DOM 内，使用不透明度 97% 的白色遮罩与译文。隐藏测量元素按实际区域二分调整字号，屏幕字号最低 11px；放不下时截断，完整文字留在段落栏并作为画布悬停提示。ResizeObserver 与缩放变化触发重新排版，`pointer-events: none` 保留原有画布命中和编辑操作。关闭翻译恢复编号框，关闭 OCR 隐藏遮罩；段落结果的原文与方向不匹配时立即失效。该 DOM 不进入 Canvas 场景、文档历史及所有图片导出路径。
 
@@ -190,7 +192,7 @@ Windows 路径通过隐藏 PowerShell 进程调用 WinRT。超过系统 OCR 尺�
 
 `translation-worker.cjs` 通过 Electron `utilityProcess` 按需创建独立子进程，使用 Transformers.js 3.8.1 的 Node CJS 后端加载 OPUS-MT ONNX Q8，显式使用 CPU、2 个算子内线程和 1 个算子间线程。主进程和渲染进程不执行模型推理。一次仅保留一个方向的 pipeline，方向切换先释放旧模型；空闲 60 秒后终止子进程。取消、失败、超时或退出都会终止相关子进程，下一次等待旧进程退出后重新创建。原生推理与主程序进程隔离，取消不会在主进程中强杀 ONNX 工作线程。无进度等待限时 120 秒，整批任务最长 10 分钟。
 
-英译中输入包含目标语言标记 `>>cmn_Hans<<`。逐行保留换行，长行优先按句子分割，再按实际 tokenizer 数量切成不超过 192 个输入 token 的片段，禁止 tokenizer 自动截断。生成最多 384 个新 token，检查 EOS 与长度限制，超限时提示拆分而不把截断结果标成完成。纯数字和符号行保留。
+英译中输入包含目标语言标记 `>>cmn_Hans<<`。翻译前 `mergeWrappedLines` 把 OCR 折行合并为完整句子（英文以空格连接并修复行末连字符，中文直接连接），空行和项目符号 / 编号行保持独立；随后长行优先按句子分割，再按实际 tokenizer 数量切成不超过 192 个输入 token 的片段，禁止 tokenizer 自动截断。生成最多 384 个新 token，检查 EOS 与长度限制，超限时提示拆分而不把截断结果标成完成。纯数字和符号行保留。
 
 模型从固定本地资源目录读取，`allowRemoteModels = false`、`local_files_only = true`，不使用网络回退或用户缓存。两个方向的文件清单、revision 和 SHA-256 固定在 `resources/translation/manifest.json`。`models:prepare` 仅在开发准备阶段从官方 HTTPS 来源下载并校验；`models:check` 在打包前核对所有文件。安装包附带权重、配置、分词器、署名及许可，运行时无需下载。翻译子进程脚本和 ONNX／Sharp 原生依赖使用真实解包路径，Windows 包排除其他平台运行库及未使用的 Web 后端资源。
 
@@ -202,7 +204,19 @@ Windows 路径通过隐藏 PowerShell 进程调用 WinRT。超过系统 OCR 尺�
 
 系统保存对话框按选定格式设置筛选器。若用户输入不匹配的扩展名，主进程拒绝并提示重新保存，不擅自改写已确认路径。取消对话框不标记为已保存。复制与共享和文件保存共用场景合成逻辑，包含标注和水印，不包含选择控件、OCR 虚拟框及译文。
 
-普通复制与 `Ctrl+C` 使用 PNG。DeskFlow 模式由渲染进程在原始尺寸白底合成画布上调用 `toDataURL('image/jpeg', 0.6)`，只进行一次有损编码；主进程检查 JPEG 段、尺寸和实际解码结果。异步 `ClipboardItem` 同时提供普通图像、原始 `JFIF` 和原始 `image/jpeg` 注册格式，保留原始 JPEG 字节及兼容图片表示，不在主进程重新编码成 JPEG。普通 PNG 复制会替换旧的 JPEG 表示；错误输入在写入前拒绝，不清空当前剪贴板。DeskFlow Windows 的位图转换意味着 JPEG 字节数不等于其网络传输大小，详见 [DeskFlow 说明](DESKFLOW.md)。
+复制与 `Ctrl+C` 只使用 PNG：主进程校验 PNG 文件头、尺寸与实际解码结果后，通过异步 `ClipboardItem` 写入 `image/png`；错误输入在写入前拒绝，不清空当前剪贴板。
+
+截图遮罩的选区工具栏提供“复制”和“发送到 LocalSend”。`capture:complete` 接受 `edit`、`copy`、`localsend` 三种操作：复制在写入剪贴板成功后才关闭遮罩，失败时保留选区；LocalSend 先关闭遮罩再查找并交接，失败时以系统对话框提示。两者都直接使用裁剪后的原始像素 PNG，不经过编辑窗口。
+
+## 像素级采集与查看
+
+`desktopCapturer` 会把每块屏幕按 `thumbnailSize` 等比缩放（并以双线性重采样）。为保证逐像素一致，主进程通过常驻原生助手（每显示器 DPI 感知）读取各显示器的物理矩形，与 `screen.dipToScreenRect` 匹配后，按每块显示器的精确物理尺寸分组请求截图；尺寸相同时只请求一次。助手不可用时回退到 `dipToScreenRect` 的尺寸。
+
+编辑器的 `scale` 表示每个图像像素对应的 CSS 像素。100% 定义为 1 图像像素 = 1 物理屏幕像素（即 CSS 缩放 `1 / devicePixelRatio`），“适应窗口”最大不超过该比例。设备缩放不小于 100% 时画布使用 `image-rendering: pixelated`，最高 3200%，800% 起叠加像素网格；缩小显示时仍使用平滑过滤。
+
+## 原图裁剪
+
+裁剪是编辑工具之一：在画布上拖动裁剪框，或在属性栏输入 X / Y / 宽 / 高与快速比例。应用时以整数像素从当前源图复制（关闭平滑），生成新的 PNG 作为源图；图层平移到新坐标，完全落在外部的图层被移除，马赛克区域裁到新边界。`EditorDocument` 增加可选的 `image` 字段记录裁剪后的源图，历史记录共享同一不可变数据串，因此撤销 / 重做可恢复裁剪前后的图片与图层。源图变化会清空 OCR 与译文，面板打开时重新识别。PDF 页面不提供裁剪。
 
 ## LocalSend 交接
 
@@ -238,7 +252,7 @@ Vue 响应式对象不能直接传入 Electron 的隔离桥。截图确认前显
 
 Vite 负责渲染代码；`scripts/dev.mjs` 启动本机开发服务器与 Electron，并在任一进程退出时清理另一个进程。`dev:web` 用于浏览器端界面开发，不提供桌面集成能力。
 
-正式版本 0.26.1 仅发布 Windows x64 程序目录与 NSIS 安装包，输出至 `release/0.26.1/`。`package.json` 限制 `os=win32`，开发、启动、构建与打包前检查 Windows x64；命令显式固定目标，`beforePack` 再校验实际平台和架构。构建复用项目已安装的 `node_modules/electron/dist` 运行库，尚未配置代码签名。
+正式版本 0.27.0 仅发布 Windows x64 程序目录与 NSIS 安装包，输出至 `release/0.27.0/`。`package.json` 限制 `os=win32`，开发、启动、构建与打包前检查 Windows x64；命令显式固定目标，`beforePack` 再校验实际平台和架构。构建复用项目已安装的 `node_modules/electron/dist` 运行库，尚未配置代码签名。
 
 开发与构建入口先执行 `pdf:prepare`，把固定依赖的 PDF.js worker、CMap、字体、WASM 与许可复制到前端资源中。`models:prepare` 下载固定版本翻译资源，`models:check` 仅做本地完整性校验；`pack` 和 `dist` 在打包前自动检查模型。
 

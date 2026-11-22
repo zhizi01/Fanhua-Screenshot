@@ -22,9 +22,20 @@ public class FanhuaWindow {
   public int height;
 }
 
+public class FanhuaMonitor {
+  public int x;
+  public int y;
+  public int width;
+  public int height;
+}
+
 public static class FanhuaNative {
   private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr state);
+  private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr state);
   [StructLayout(LayoutKind.Sequential)] private struct RECT { public int left, top, right, bottom; }
+  [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+  [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr state);
+  [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
   [StructLayout(LayoutKind.Sequential)] private struct POINT { public int x, y; }
   [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr state);
   [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
@@ -68,6 +79,23 @@ public static class FanhuaNative {
   public static bool NudgeCursor(int dx, int dy) {
     POINT point;
     return GetCursorPos(out point) && SetCursorPos(point.x + dx, point.y + dy);
+  }
+
+  // Physical monitor rectangles; this process is per-monitor DPI aware.
+  public static FanhuaMonitor[] Monitors() {
+    var result = new List<FanhuaMonitor>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr state) {
+      var info = new MONITORINFO();
+      info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+      if (GetMonitorInfo(monitor, ref info)) {
+        result.Add(new FanhuaMonitor {
+          x = info.rcMonitor.left, y = info.rcMonitor.top,
+          width = info.rcMonitor.right - info.rcMonitor.left, height = info.rcMonitor.bottom - info.rcMonitor.top
+        });
+      }
+      return true;
+    }, IntPtr.Zero);
+    return result.ToArray();
   }
 
   private static string ProcessName(uint processId, Dictionary<uint, string> cache) {
@@ -131,6 +159,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     switch ($request.command) {
       'windows' { $data = @([FanhuaNative]::List([int]$request.excludeProcessId)) }
       'cursor' { $data = [FanhuaNative]::NudgeCursor([int]$request.dx, [int]$request.dy) }
+      'monitors' { $data = @([FanhuaNative]::Monitors()) }
       'fonts' {
         $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         # WPF exposes OpenType/DirectWrite families and localized aliases, unlike

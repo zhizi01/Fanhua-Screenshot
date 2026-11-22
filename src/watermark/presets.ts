@@ -2,22 +2,37 @@ import type { WatermarkConfig, WatermarkPreset } from '../shared'
 import { defaultWatermark } from './render'
 import { clampNumber } from './layout'
 
-const placements = ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right', 'tile']
+const placements = [
+  'top-left',
+  'top-center',
+  'top-right',
+  'center-left',
+  'center',
+  'center-right',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+  'tile',
+]
 
 /** Explicitly copy scalar fields so no Vue proxy crosses the Electron bridge. */
 export function plainWatermark(value: WatermarkConfig): WatermarkConfig {
   const defaults = defaultWatermark()
   return {
-    enabled: Boolean(value.enabled), kind: value.kind === 'image' ? 'image' : 'text',
-    text: String(value.text ?? '').slice(0, 2000), font: String(value.font ?? defaults.font).slice(0, 200),
+    enabled: Boolean(value.enabled),
+    kind: value.kind === 'image' ? 'image' : 'text',
+    text: String(value.text ?? '').slice(0, 2000),
+    font: String(value.font ?? defaults.font).slice(0, 200),
     fontSize: clampNumber(Number(value.fontSize), 8, 240, defaults.fontSize),
     color: /^#[a-f\d]{6}$/i.test(value.color) ? value.color : defaults.color,
     imageDataUrl: String(value.imageDataUrl ?? ''),
-    imageWidth: clampNumber(Number(value.imageWidth), 0, 8192), imageHeight: clampNumber(Number(value.imageHeight), 0, 8192),
-    scale: clampNumber(Number(value.scale), .05, 4, defaults.scale),
+    imageWidth: clampNumber(Number(value.imageWidth), 0, 8192),
+    imageHeight: clampNumber(Number(value.imageHeight), 0, 8192),
+    scale: clampNumber(Number(value.scale), 0.05, 4, defaults.scale),
     placement: placements.includes(value.placement) ? value.placement : defaults.placement,
     opacity: clampNumber(Number(value.opacity), 0, 1, defaults.opacity),
-    rotation: clampNumber(Number(value.rotation), -180, 180), margin: clampNumber(Number(value.margin), 0, 1000, defaults.margin),
+    rotation: clampNumber(Number(value.rotation), -180, 180),
+    margin: clampNumber(Number(value.margin), 0, 1000, defaults.margin),
     spacing: clampNumber(Number(value.spacing), 0, 1000, defaults.spacing),
   }
 }

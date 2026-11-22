@@ -9,29 +9,53 @@ import path from 'node:path'
 // Build-time download only. Runtime translation is strictly local.
 const root = fileURLToPath(new URL('../resources/translation/', import.meta.url))
 const allowed = new Set([
-  'config.json', 'generation_config.json', 'tokenizer.json',
-  'tokenizer_config.json', 'special_tokens_map.json',
-  'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx',
+  'config.json',
+  'generation_config.json',
+  'tokenizer.json',
+  'tokenizer_config.json',
+  'special_tokens_map.json',
+  'onnx/encoder_model_quantized.onnx',
+  'onnx/decoder_model_merged_quantized.onnx',
 ])
 const verifyOnly = process.argv.includes('--check')
-if (process.argv.slice(2).some(arg => arg !== '--check')) throw new Error('用法：node scripts/prepare-translation-models.mjs [--check]')
+if (process.argv.slice(2).some(arg => arg !== '--check'))
+  throw new Error('用法：node scripts/prepare-translation-models.mjs [--check]')
 
 function validateManifest(manifest) {
-  if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.models) || manifest.models.length !== 2) throw new Error('翻译模型清单格式错误')
+  if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.models) || manifest.models.length !== 2)
+    throw new Error('翻译模型清单格式错误')
   const directions = new Set()
   return manifest.models.flatMap(model => {
-    if (!['en-zh', 'zh-en'].includes(model.direction) || directions.has(model.direction)
-      || model.id !== `Xenova/opus-mt-${model.direction}` || !/^[a-f0-9]{40}$/.test(model.revision)
-      || !Array.isArray(model.files) || model.files.length !== allowed.size) throw new Error('翻译模型来源或版本不合法')
+    if (
+      !['en-zh', 'zh-en'].includes(model.direction) ||
+      directions.has(model.direction) ||
+      model.id !== `Xenova/opus-mt-${model.direction}` ||
+      !/^[a-f0-9]{40}$/.test(model.revision) ||
+      !Array.isArray(model.files) ||
+      model.files.length !== allowed.size
+    )
+      throw new Error('翻译模型来源或版本不合法')
     directions.add(model.direction)
     const paths = new Set()
     return model.files.map(file => {
-      if (!allowed.has(file.path) || paths.has(file.path) || !/^[a-f0-9]{64}$/.test(file.sha256)
-        || !Number.isSafeInteger(file.bytes) || file.bytes < 1 || file.bytes > 100_000_000) throw new Error('翻译模型文件清单不合法')
+      if (
+        !allowed.has(file.path) ||
+        paths.has(file.path) ||
+        !/^[a-f0-9]{64}$/.test(file.sha256) ||
+        !Number.isSafeInteger(file.bytes) ||
+        file.bytes < 1 ||
+        file.bytes > 100_000_000
+      )
+        throw new Error('翻译模型文件清单不合法')
       paths.add(file.path)
       const target = path.resolve(root, model.id, file.path)
       if (!target.startsWith(path.resolve(root) + path.sep)) throw new Error('翻译模型路径越界')
-      return { ...file, target, label: `${model.direction}/${file.path}`, url: `https://huggingface.co/${model.id}/resolve/${model.revision}/${file.path}?download=true` }
+      return {
+        ...file,
+        target,
+        label: `${model.direction}/${file.path}`,
+        url: `https://huggingface.co/${model.id}/resolve/${model.revision}/${file.path}?download=true`,
+      }
     })
   })
 }
@@ -62,7 +86,10 @@ async function fetchHttps(url, signal, headers = {}) {
       url = new URL(location, parsed).href
       continue
     }
-    if (!response.ok) { await response.body?.cancel(); throw new Error(`模型下载失败：HTTP ${response.status}`) }
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`模型下载失败：HTTP ${response.status}`)
+    }
     return response
   }
   throw new Error('模型下载重定向次数过多')
@@ -71,7 +98,10 @@ async function fetchHttps(url, signal, headers = {}) {
 async function downloadRanges(file, temporary) {
   const handle = await open(temporary, 'wx')
   const block = 4 * 1024 * 1024
-  const queue = Array.from({ length: Math.ceil(file.bytes / block) }, (_, index) => ({ start: index * block, end: Math.min(file.bytes - 1, (index + 1) * block - 1) }))
+  const queue = Array.from({ length: Math.ceil(file.bytes / block) }, (_, index) => ({
+    start: index * block,
+    end: Math.min(file.bytes - 1, (index + 1) * block - 1),
+  }))
   const controller = new AbortController()
   let complete = 0
   try {
@@ -83,7 +113,10 @@ async function downloadRanges(file, temporary) {
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)])
             const response = await fetchHttps(`${file.url}&part=${start}`, signal, { Range: `bytes=${start}-${end}` })
-            if (response.status !== 206 || response.headers.get('content-range') !== `bytes ${start}-${end}/${file.bytes}`) {
+            if (
+              response.status !== 206 ||
+              response.headers.get('content-range') !== `bytes ${start}-${end}/${file.bytes}`
+            ) {
               await response.body?.cancel()
               throw new Error('模型服务器未返回请求的字节范围')
             }
@@ -109,14 +142,22 @@ async function downloadRanges(file, temporary) {
           written += result.bytesWritten
         }
         complete += data.length
-        console.log(`${file.label} ${Math.floor(complete / file.bytes * 100)}%`)
+        console.log(`${file.label} ${Math.floor((complete / file.bytes) * 100)}%`)
       }
-    }).map(promise => promise.catch(error => { controller.abort(); throw error }))
+    }).map(promise =>
+      promise.catch(error => {
+        controller.abort()
+        throw error
+      }),
+    )
     const results = await Promise.allSettled(workers)
     const failure = results.find(result => result.status === 'rejected')
     if (failure) throw failure.reason
-  } finally { controller.abort(); await handle.close() }
-  if (!await validFile({ ...file, target: temporary })) throw new Error('模型文件大小或 SHA-256 不匹配')
+  } finally {
+    controller.abort()
+    await handle.close()
+  }
+  if (!(await validFile({ ...file, target: temporary }))) throw new Error('模型文件大小或 SHA-256 不匹配')
 }
 
 async function download(file) {
@@ -137,13 +178,21 @@ async function download(file) {
       let bytes = 0
       let progress = 0
       const hash = createHash('sha256')
-      const check = new Transform({ transform(chunk, _encoding, callback) {
-        bytes += chunk.length
-        if (bytes > file.bytes) { callback(new Error('模型文件超过清单大小')); return }
-        hash.update(chunk)
-        if (bytes - progress >= 25_000_000) { progress = bytes; console.log(`${file.label} ${Math.floor(bytes / file.bytes * 100)}%`) }
-        callback(null, chunk)
-      } })
+      const check = new Transform({
+        transform(chunk, _encoding, callback) {
+          bytes += chunk.length
+          if (bytes > file.bytes) {
+            callback(new Error('模型文件超过清单大小'))
+            return
+          }
+          hash.update(chunk)
+          if (bytes - progress >= 25_000_000) {
+            progress = bytes
+            console.log(`${file.label} ${Math.floor((bytes / file.bytes) * 100)}%`)
+          }
+          callback(null, chunk)
+        },
+      })
       await pipeline(Readable.fromWeb(response.body), check, createWriteStream(temporary, { flags: 'wx' }), { signal })
       if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw new Error('模型文件大小或 SHA-256 不匹配')
       await rename(temporary, file.target)
@@ -161,15 +210,22 @@ async function download(file) {
 async function main() {
   const files = validateManifest(JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8')))
   const pending = [...files]
-  await Promise.all(Array.from({ length: 2 }, async () => {
-    while (pending.length) {
-      const file = pending.shift()
-      if (await validFile(file)) { console.log(`已校验 ${file.label}`); continue }
-      if (verifyOnly) throw new Error(`模型缺失或校验失败：${file.label}。请先运行 npm run models:prepare。`)
-      await download(file)
-    }
-  }))
-  console.log(`中英离线模型校验通过：${files.length} 个文件，共 ${files.reduce((sum, file) => sum + file.bytes, 0).toLocaleString('en-US')} 字节。`)
+  await Promise.all(
+    Array.from({ length: 2 }, async () => {
+      while (pending.length) {
+        const file = pending.shift()
+        if (await validFile(file)) {
+          console.log(`已校验 ${file.label}`)
+          continue
+        }
+        if (verifyOnly) throw new Error(`模型缺失或校验失败：${file.label}。请先运行 npm run models:prepare。`)
+        await download(file)
+      }
+    }),
+  )
+  console.log(
+    `中英离线模型校验通过：${files.length} 个文件，共 ${files.reduce((sum, file) => sum + file.bytes, 0).toLocaleString('en-US')} 字节。`,
+  )
 }
 
 await main()

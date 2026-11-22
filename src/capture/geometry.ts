@@ -1,6 +1,9 @@
 import type { Rect, WindowRegion } from '../shared'
 
-export interface Point { x: number; y: number }
+export interface Point {
+  x: number
+  y: number
+}
 
 /** All capture geometry uses display-local DIP coordinates, never CSS or image pixels. */
 export function clampPoint(point: Point, width: number, height: number): Point {
@@ -10,7 +13,7 @@ export function clampPoint(point: Point, width: number, height: number): Point {
   }
 }
 
-export function clipRect(rect: Rect, width: number, height: number): Rect {
+function clipRect(rect: Rect, width: number, height: number): Rect {
   const left = Math.max(0, Math.min(width, rect.x))
   const top = Math.max(0, Math.min(height, rect.y))
   const right = Math.max(left, Math.min(width, rect.x + rect.width))
@@ -30,12 +33,23 @@ export function dragRect(start: Point, end: Point, width: number, height: number
 }
 
 export function containsPoint(rect: Rect, point: Point): boolean {
-  return rect.width > 0 && rect.height > 0 && point.x >= rect.x && point.y >= rect.y
-    && point.x < rect.x + rect.width && point.y < rect.y + rect.height
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    point.x >= rect.x &&
+    point.y >= rect.y &&
+    point.x < rect.x + rect.width &&
+    point.y < rect.y + rect.height
+  )
 }
 
 /** EnumWindows supplies front-to-back order; the first containing window wins. */
-export function windowAtPoint(windows: WindowRegion[], point: Point, width: number, height: number): WindowRegion | undefined {
+export function windowAtPoint(
+  windows: WindowRegion[],
+  point: Point,
+  width: number,
+  height: number,
+): WindowRegion | undefined {
   const window = windows.find(candidate => containsPoint(candidate, point))
   if (!window) return undefined
   const clipped = clipRect(window, width, height)
@@ -55,8 +69,10 @@ export function hitSelection(rect: Rect, point: Point, tolerance = 6): ResizeHan
   const right = rect.x + rect.width
   const bottom = rect.y + rect.height
   if (point.x < rect.x - t || point.x > right + t || point.y < rect.y - t || point.y > bottom + t) return null
-  const left = Math.abs(point.x - rect.x), east = Math.abs(point.x - right)
-  const top = Math.abs(point.y - rect.y), south = Math.abs(point.y - bottom)
+  const left = Math.abs(point.x - rect.x),
+    east = Math.abs(point.x - right)
+  const top = Math.abs(point.y - rect.y),
+    south = Math.abs(point.y - bottom)
   const vertical = top <= t && top <= south ? 'n' : south <= t ? 's' : ''
   const horizontal = left <= t && left <= east ? 'w' : east <= t ? 'e' : ''
   if (vertical || horizontal) return `${vertical}${horizontal}` as ResizeHandle
@@ -72,7 +88,14 @@ export function moveRect(rect: Rect, dx: number, dy: number, width: number, heig
   }
 }
 
-export function resizeRect(rect: Rect, handle: ResizeHandle, dx: number, dy: number, width: number, height: number): Rect {
+export function resizeRect(
+  rect: Rect,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+): Rect {
   const a = { x: rect.x, y: rect.y }
   const b = { x: rect.x + rect.width, y: rect.y + rect.height }
   if (handle.includes('w')) a.x += dx
@@ -87,18 +110,18 @@ export function sameRect(a: Rect, b: Rect): boolean {
 }
 
 /** Use the same endpoint rounding as the main process's selectionToPixels. */
-export function pixelRect(rect: Rect, width: number, height: number, pixelWidth: number, pixelHeight: number): Rect {
+function pixelRect(rect: Rect, width: number, height: number, pixelWidth: number, pixelHeight: number): Rect {
   const left = Math.max(0, Math.min(width, rect.x))
   const top = Math.max(0, Math.min(height, rect.y))
   const right = Math.max(left, Math.min(width, rect.x + rect.width))
   const bottom = Math.max(top, Math.min(height, rect.y + rect.height))
-  const x = Math.floor(left * pixelWidth / width)
-  const y = Math.floor(top * pixelHeight / height)
+  const x = Math.floor((left * pixelWidth) / width)
+  const y = Math.floor((top * pixelHeight) / height)
   return {
     x,
     y,
-    width: Math.min(pixelWidth, Math.ceil(right * pixelWidth / width)) - x,
-    height: Math.min(pixelHeight, Math.ceil(bottom * pixelHeight / height)) - y,
+    width: Math.min(pixelWidth, Math.ceil((right * pixelWidth) / width)) - x,
+    height: Math.min(pixelHeight, Math.ceil((bottom * pixelHeight) / height)) - y,
   }
 }
 
