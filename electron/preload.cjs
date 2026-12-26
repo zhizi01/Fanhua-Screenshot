@@ -16,10 +16,8 @@ contextBridge.exposeInMainWorld(
     startCapture: () => ipcRenderer.invoke('capture:start'),
     openSettings: () => ipcRenderer.invoke('app:settings'),
     retryShortcut: () => ipcRenderer.invoke('app:retry-shortcut'),
-    hideWindow: () => ipcRenderer.invoke('window:hide'),
     minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
     closeWindow: () => ipcRenderer.invoke('window:close'),
-    quitApp: () => ipcRenderer.invoke('app:quit'),
     setLaunchAtLogin: enabled => ipcRenderer.invoke('app:launch-at-login', enabled),
     getCaptureContext: () => ipcRenderer.invoke('capture:context'),
     onCaptureContext: callback => {
@@ -35,7 +33,6 @@ contextBridge.exposeInMainWorld(
     copyColor: (text, sessionId) => ipcRenderer.invoke('capture:copy-color', text, sessionId),
     getPreview: () => ipcRenderer.invoke('preview:get'),
     setPinned: pinned => ipcRenderer.invoke('preview:pin', pinned),
-    setEditing: editing => ipcRenderer.invoke('preview:editing', editing),
     setPreviewLayout: layout => ipcRenderer.invoke('preview:layout', layout),
     saveImage: (dataUrl, options) => ipcRenderer.invoke('image:save', dataUrl, options),
     beginPdfSave: options => ipcRenderer.invoke('pdf:begin-save', options),

@@ -347,10 +347,7 @@ function createContextMenuService({ app }) {
       }
     })
   }
-  async function setEnabled(enabled) {
-    return (await beginChange(enabled)).state
-  }
-  return { getState, beginChange, setEnabled }
+  return { getState, beginChange }
 }
 
 module.exports = { createContextMenuService }

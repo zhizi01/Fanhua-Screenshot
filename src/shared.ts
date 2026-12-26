@@ -255,10 +255,8 @@ export interface DesktopAPI {
   openSettings(): Promise<void>
   retryShortcut(): Promise<AppState>
   startCapture(): Promise<void>
-  hideWindow(): Promise<void>
   minimizeWindow(): Promise<void>
   closeWindow(): Promise<void>
-  quitApp(): Promise<void>
   setLaunchAtLogin(enabled: boolean): Promise<boolean>
   getCaptureContext(): Promise<CaptureContext | null>
   onCaptureContext(callback: (context: CaptureContext | null) => void): () => void
@@ -270,7 +268,6 @@ export interface DesktopAPI {
   copyColor(text: string, sessionId?: string): Promise<void>
   getPreview(): Promise<Screenshot>
   setPinned(pinned: boolean): Promise<boolean>
-  setEditing(editing: boolean): Promise<void>
   setPreviewLayout(layout: { editing: boolean; ocr: boolean }): Promise<void>
   saveImage(dataUrl: string, options?: ImageSaveOptions): Promise<{ canceled: boolean; filePath?: string }>
   beginPdfSave(options: PdfSaveOptions): Promise<{ canceled: boolean; jobId?: string }>

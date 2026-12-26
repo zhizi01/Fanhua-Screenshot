@@ -278,7 +278,6 @@ function createLibraryStore({ directory, onChanged = () => {} }) {
   }
 
   return {
-    initialize,
     async get() {
       await initialize()
       return snapshot()

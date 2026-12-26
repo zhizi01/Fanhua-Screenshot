@@ -876,8 +876,6 @@ function installIpc() {
     registerShortcut()
     return appState()
   })
-  trustedHandler('app:quit', ['settings'], () => app.quit())
-  trustedHandler('window:hide', normal, win => win.hide())
   trustedHandler('window:minimize', normal, win => win.minimize())
   trustedHandler('window:close', normal, win => win.close())
   trustedHandler('app:launch-at-login', ['settings'], (_win, enabled) => loginItem.setEnabled(enabled))
@@ -943,9 +941,6 @@ function installIpc() {
     const actual = win.isAlwaysOnTop()
     if (actual !== pinned) throw new Error('系统未能更新窗口置顶状态，请重试')
     return actual
-  })
-  trustedHandler('preview:editing', ['preview'], (win, editing) => {
-    resizePreview(win, { editing, ocr: false })
   })
   trustedHandler('preview:layout', ['preview'], resizePreview)
   trustedHandler('image:save', ['preview'], (win, dataUrl, options) => features.saveImage(win, dataUrl, options))
