@@ -33,6 +33,7 @@ const { createPdfService } = require('./pdf.cjs')
 const { createSettingsStore } = require('./settings.cjs')
 const { createContextMenuService } = require('./context-menu.cjs')
 const { createStartupNotifier } = require('./startup-notification.cjs')
+const { applyAppIdentity, getAppIdentity } = require('./app-identity.cjs')
 const { createLoginItemService } = require('./login-item.cjs')
 const { createShortcutService, formatShortcut, shortcutKeyCodes } = require('./shortcut.cjs')
 const { createLibraryStore } = require('./library.cjs')
@@ -40,7 +41,10 @@ const { isGameWindow, gameRegion, isBlackRegion, pasteWindow } = require('./game
 const { selectionToPixels, intersectRect, decodePngDataUrl } = require('./geometry.cjs')
 
 app.setName('繁花有图')
-const APP_ID = 'cn.fanhua.screenshot'
+const resourceFile = (...segments) =>
+  path.join(__dirname, '..', ...segments).replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep)
+const ICON_FILE = resourceFile('build', 'icon.ico')
+const NOTIFICATION_ICON_FILE = resourceFile('build', 'icon.png')
 const MEDIA_SCHEME = 'fanhua-media'
 const HISTORY_CLEANUP_INTERVAL = 6 * 60 * 60 * 1000
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true } }])
@@ -91,8 +95,9 @@ const translation = createTranslationService({
   forkProcess: (file, options) => utilityProcess.fork(file, [], options),
 })
 let mainWindow = null
+let mainLoading = null
 let mainSize = { width: 1180, height: 760 }
-let settingsWindow = null
+let requestedPage = ''
 let startupNotifier = null
 let tray = null
 let captureSession = null
@@ -106,32 +111,6 @@ let historyErrorShown = false
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 
-function createIcon() {
-  const size = 32
-  const bitmap = Buffer.alloc(size * size * 4)
-  const petals = Array.from({ length: 5 }, (_, i) => {
-    const angle = (i * Math.PI * 2) / 5 - Math.PI / 2
-    return { x: 15.5 + Math.cos(angle) * 7.2, y: 15.5 + Math.sin(angle) * 7.2 }
-  })
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      const index = (y * size + x) * 4
-      if (petals.some(p => Math.hypot(x - p.x, y - p.y) < 7)) {
-        bitmap[index] = 210
-        bitmap[index + 1] = 96
-        bitmap[index + 2] = 120
-        bitmap[index + 3] = 255
-      }
-      if (Math.hypot(x - 15.5, y - 15.5) < 4.5) {
-        bitmap[index] = 246
-        bitmap[index + 1] = 240
-        bitmap[index + 2] = 255
-        bitmap[index + 3] = 255
-      }
-    }
-  return nativeImage.createFromBitmap(bitmap, { width: size, height: size, scaleFactor: 1 })
-}
-
 function makeWindow(view, options = {}) {
   const win = new BrowserWindow({
     width: 1140,
@@ -142,7 +121,7 @@ function makeWindow(view, options = {}) {
     frame: false,
     backgroundColor: '#f6f5f8',
     title: '繁花有图',
-    icon: createIcon(),
+    icon: ICON_FILE,
     autoHideMenuBar: true,
     ...options,
     webPreferences: {
@@ -156,6 +135,16 @@ function makeWindow(view, options = {}) {
     },
   })
   managedWindows.set(win.webContents.id, { win, view })
+  if (process.platform === 'win32' && (view === 'main' || view === 'preview')) {
+    const { id, relaunchCommand } = getAppIdentity(app)
+    win.setAppDetails({
+      appId: id,
+      appIconPath: ICON_FILE,
+      appIconIndex: 0,
+      relaunchCommand,
+      relaunchDisplayName: '繁花有图',
+    })
+  }
   win.setMenu(null)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
@@ -209,7 +198,7 @@ function makeWindow(view, options = {}) {
     }
     win.webContents.on('render-process-gone', discardOverlay)
     win.on('unresponsive', discardOverlay)
-  } else if (view === 'settings' || view === 'main') {
+  } else if (view === 'main') {
     const discard = () => {
       if (!win.isDestroyed()) win.destroy()
     }
@@ -236,7 +225,11 @@ function revealWindow(win) {
 
 async function openMain() {
   if (quitting) return
-  if (mainWindow && !mainWindow.isDestroyed()) return revealWindow(mainWindow)
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainLoading) await mainLoading.catch(() => {})
+    if (!quitting && mainWindow && !mainWindow.isDestroyed()) revealWindow(mainWindow)
+    return
+  }
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(mainSize.width, work.width),
     height = Math.min(mainSize.height, work.height)
@@ -259,44 +252,25 @@ async function openMain() {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
+  const loading = loadView(win, 'main')
+  mainLoading = loading
   try {
-    await loadView(win, 'main')
+    await loading
     if (!win.isDestroyed()) revealWindow(win)
   } catch (error) {
     if (!win.isDestroyed()) win.destroy()
     throw error
+  } finally {
+    if (mainLoading === loading) mainLoading = null
   }
 }
 
+/** Settings are a page of the main window, which collects the request itself. */
 async function openSettings() {
   if (quitting) return
-  if (settingsWindow && !settingsWindow.isDestroyed()) return revealWindow(settingsWindow)
-  const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-  const width = Math.min(660, work.width),
-    height = Math.min(640, work.height)
-  settingsWindow = makeWindow('settings', {
-    width,
-    height,
-    minWidth: Math.min(480, work.width),
-    minHeight: Math.min(420, work.height),
-    maximizable: false,
-    x: Math.round(work.x + (work.width - width) / 2),
-    y: Math.round(work.y + (work.height - height) / 2),
-  })
-  const win = settingsWindow
-  win.on('closed', () => {
-    if (settingsWindow === win) settingsWindow = null
-  })
-  try {
-    await loadView(win, 'settings')
-    if (!win.isDestroyed()) {
-      win.show()
-      win.focus()
-    }
-  } catch (error) {
-    win.destroy()
-    throw error
-  }
+  requestedPage = 'settings'
+  broadcast(['main'], 'main:page-requested')
+  await openMain()
 }
 
 function showError(error) {
@@ -395,7 +369,7 @@ function broadcast(views, channel, value) {
 }
 
 function broadcastSettings(settings) {
-  broadcast(['main', 'settings', 'preview'], 'settings:changed', settings)
+  broadcast(['main', 'preview'], 'settings:changed', settings)
   void cleanHistory()
 }
 
@@ -1035,18 +1009,23 @@ function resizePreview(win, layout) {
 }
 
 function installIpc() {
-  const normal = ['main', 'settings', 'preview']
+  const normal = ['main', 'preview']
   trustedHandler('app:state', normal, appState)
-  trustedHandler('app:settings', normal, openSettings)
+  trustedHandler('app:settings', ['preview'], openSettings)
+  trustedHandler('main:take-page', ['main'], () => {
+    const page = requestedPage
+    requestedPage = ''
+    return page
+  })
   trustedHandler('settings:get', normal, () => settingsStore.get())
-  trustedHandler('settings:update', ['settings'], (_win, patch) => settingsStore.update(patch))
-  trustedHandler('app:retry-shortcut', ['settings'], () => {
+  trustedHandler('settings:update', ['main'], (_win, patch) => settingsStore.update(patch))
+  trustedHandler('app:retry-shortcut', ['main'], () => {
     registerShortcut()
     return appState()
   })
   trustedHandler('window:minimize', normal, win => win.minimize())
   trustedHandler('window:close', normal, win => win.close())
-  trustedHandler('app:launch-at-login', ['settings'], (_win, enabled) => loginItem.setEnabled(enabled))
+  trustedHandler('app:launch-at-login', ['main'], (_win, enabled) => loginItem.setEnabled(enabled))
   trustedHandler('capture:start', normal, win => startCapture(win))
   trustedHandler('capture:context', ['capture'], win => {
     const item = captures.get(win.webContents.id)
@@ -1119,9 +1098,9 @@ function installIpc() {
   trustedHandler('pdf:cancel-save', ['preview'], (win, jobId) => pdfService.cancel(win, jobId))
   trustedHandler('image:copy', ['preview'], (_win, dataUrl) => imageClipboard.copy(dataUrl))
   trustedHandler('localsend:share', ['preview'], (win, dataUrl) => localSend.share(win, dataUrl))
-  trustedHandler('localsend:settings', ['settings'], () => localSend.getSettings())
-  trustedHandler('localsend:choose-executable', ['settings'], win => localSend.chooseExecutable(win))
-  trustedHandler('localsend:reset-executable', ['settings'], () => localSend.resetExecutable())
+  trustedHandler('localsend:settings', ['main'], () => localSend.getSettings())
+  trustedHandler('localsend:choose-executable', ['main'], win => localSend.chooseExecutable(win))
+  trustedHandler('localsend:reset-executable', ['main'], () => localSend.resetExecutable())
   trustedHandler('image:open', normal, openImage)
   trustedHandler('app:fonts', normal, (_win, refresh) => features.getFonts(refresh))
   trustedHandler('ocr:capabilities', normal, () => features.getOcrCapabilities())
@@ -1159,7 +1138,7 @@ function installIpc() {
   trustedHandler('library:order-groups', ['main'], (_win, kind, ids) => library.orderGroups(kind, ids))
   trustedHandler('library:save-tag', ['main'], (_win, tag) => library.saveTag(tag))
   trustedHandler('library:delete-tag', ['main'], (_win, id) => library.deleteTag(id))
-  trustedHandler('library:count-expired', ['settings'], (_win, days) => library.countExpired(days))
+  trustedHandler('library:count-expired', ['main'], (_win, days) => library.countExpired(days))
   trustedHandler('library:save-edit', ['preview'], saveLibraryEdit)
   trustedHandler('library:flushed', ['preview'], win => previewFlushes.get(win.webContents.id)?.())
 }
@@ -1169,7 +1148,7 @@ function installIpc() {
 if (!app.requestSingleInstanceLock({ launchArgs: process.argv })) app.quit()
 else {
   const readyForActions = app.whenReady().then(async () => {
-    if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
+    applyAppIdentity({ app, shell, icon: ICON_FILE })
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
     session.defaultSession.setPermissionCheckHandler(() => false)
     await settingsStore.initialize()
@@ -1187,7 +1166,7 @@ else {
     void localSend.initialize().catch(() => {
       /* Sharing retries cleanup without blocking tray startup. */
     })
-    tray = new Tray(createIcon())
+    tray = new Tray(ICON_FILE)
     tray.on('double-click', () => void openMain().catch(showError))
     const { captureShortcut, gameShortcut, hotkeyMode } = settingsStore.snapshot()
     shortcutService.initialize(captureShortcut)
@@ -1202,7 +1181,7 @@ else {
     startupNotifier = createStartupNotifier({
       Notification,
       openMain,
-      icon: createIcon(),
+      icon: NOTIFICATION_ICON_FILE,
       onError: error => console.warn('启动通知未显示:', error),
     })
     startupNotifier.show({

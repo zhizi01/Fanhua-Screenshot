@@ -6,7 +6,6 @@ import { defineAsyncComponent } from 'vue'
 const route = new URLSearchParams(location.search).get('view') || 'main'
 const views = {
   main: defineAsyncComponent(() => import('./views/MainView.vue')),
-  settings: defineAsyncComponent(() => import('./views/SettingsView.vue')),
   capture: defineAsyncComponent(() => import('./views/CaptureView.vue')),
   preview: defineAsyncComponent(() => import('./views/PreviewView.vue')),
 }

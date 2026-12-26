@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld(
       return () => ipcRenderer.removeListener('settings:changed', listener)
     },
     startCapture: () => ipcRenderer.invoke('capture:start'),
+    takeRequestedPage: () => ipcRenderer.invoke('main:take-page'),
+    onPageRequested: callback => {
+      const listener = () => callback()
+      ipcRenderer.on('main:page-requested', listener)
+      return () => ipcRenderer.removeListener('main:page-requested', listener)
+    },
     openSettings: () => ipcRenderer.invoke('app:settings'),
     retryShortcut: () => ipcRenderer.invoke('app:retry-shortcut'),
     minimizeWindow: () => ipcRenderer.invoke('window:minimize'),

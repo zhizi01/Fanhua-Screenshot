@@ -259,7 +259,11 @@ export interface DesktopAPI {
   getSettings(): Promise<AppSettings>
   updateSettings(patch: SettingsPatch): Promise<AppSettings>
   onSettingsChanged(callback: (settings: AppSettings) => void): () => void
+  /** Opens the settings page of the main window from an editor. */
   openSettings(): Promise<void>
+  /** Page the main process wants shown, once; empty when there is none. */
+  takeRequestedPage(): Promise<'settings' | ''>
+  onPageRequested(callback: () => void): () => void
   retryShortcut(): Promise<AppState>
   startCapture(): Promise<void>
   minimizeWindow(): Promise<void>

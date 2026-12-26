@@ -20,6 +20,10 @@ function createStartupNotifier({ Notification, openMain, icon, onError = () => {
       /* Notifications never interrupt startup. */
     }
   }
+  // Also covers a click that starts the app and notifications of an earlier run.
+  Notification.handleActivation(() => {
+    if (!disposed) Promise.resolve().then(openMain).catch(report)
+  })
   return {
     show({ enabled, shortcutRegistered, shortcut = 'Alt+A', game }) {
       if (attempted || disposed) return false
@@ -34,9 +38,6 @@ function createStartupNotifier({ Notification, openMain, icon, onError = () => {
           body: startupBody(shortcut, shortcutRegistered, game),
           icon,
           silent: true,
-        })
-        notification.on('click', () => {
-          if (!disposed) Promise.resolve().then(openMain).catch(report)
         })
         notification.on('failed', (_event, error) => report(error || new Error('系统未能显示启动通知')))
         notification.show()

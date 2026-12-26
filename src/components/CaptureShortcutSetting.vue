@@ -265,19 +265,4 @@ function restore() {
 .shortcut-validation {
   margin-bottom: 0;
 }
-@media (max-width: 560px) {
-  .shortcut-fields {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-  .modifier-options {
-    min-height: 24px;
-  }
-  .current-shortcut {
-    max-width: 100%;
-  }
-  .main-key-field :deep(.ant-select) {
-    max-width: 100%;
-  }
-}
 </style>

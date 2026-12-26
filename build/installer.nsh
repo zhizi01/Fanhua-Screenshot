@@ -1,5 +1,5 @@
 ; Installation never opts the user into Explorer integration. The settings
-; window owns new HKCU registration; only legacy auto-registration is cleaned.
+; page owns new HKCU registration; only legacy auto-registration is cleaned.
 !macro FanhuaRemoveLegacyImageVerb ROOT EXT
   ReadRegStr $R0 ${ROOT} "Software\Classes\SystemFileAssociations\.${EXT}\shell\FanhuaScreenshot.Edit\command" ""
   ${If} $R0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --edit-image "%1"'

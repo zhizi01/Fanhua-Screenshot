@@ -141,7 +141,7 @@ LocalSend 需单独安装。程序支持自动查找，也可在“设置 → �
 
 ## 设置
 
-设置按当前 Windows 用户保存，分为常规、编辑默认、保存与识别、历史记录、共享：
+设置位于主界面左下角，在主窗口内以标签页切换；托盘菜单和编辑器齿轮也会打开同一页面。设置按当前 Windows 用户保存，分为常规、编辑默认、保存与识别、历史记录、共享：
 
 - 常规：开机启动、启动通知、资源管理器右键菜单、截图热键模式、自定义截图快捷键。
 - 编辑默认：系统字体、字号、颜色、序号、箭头、边框和马赛克参数。
@@ -179,7 +179,7 @@ npm run build
 npm start
 ```
 
-源码启动前须先运行 `npm run build`。`npm start` 默认驻留托盘；`npm start -- --show-window` 直接打开主界面，`npm start -- --show-settings` 直接打开设置。开发与构建入口自动执行 `pdf:prepare`，从固定依赖复制 PDF.js 本地资源。根目录的 `dist/` 与 `public/pdf-assets/` 为可重新生成的构建文件，不作为源码交付内容保留。
+源码启动前须先运行 `npm run build`。`npm start` 默认驻留托盘；`npm start -- --show-window` 直接打开主界面，`npm start -- --show-settings` 直接打开主界面的设置页。源码运行时会在开始菜单创建“繁花有图（开发）”快捷方式，用于正确显示图标和响应通知。开发与构建入口自动执行 `pdf:prepare`，从固定依赖复制 PDF.js 本地资源。根目录的 `dist/` 与 `public/pdf-assets/` 为可重新生成的构建文件，不作为源码交付内容保留。
 
 生成 Windows 发布产物：
 

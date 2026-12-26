@@ -12,12 +12,24 @@ import {
   TabPane as ATabPane,
   Tabs as ATabs,
 } from 'ant-design-vue'
-import { Check, FolderOpen, History, LoaderCircle, RefreshCw, Save, Settings2, Share2, Type, X } from 'lucide-vue-next'
-import FlowerLogo from '../components/FlowerLogo.vue'
+import {
+  ArrowLeft,
+  Check,
+  FolderOpen,
+  History,
+  LoaderCircle,
+  RefreshCw,
+  Save,
+  Settings2,
+  Share2,
+  Type,
+  X,
+} from 'lucide-vue-next'
 import CaptureShortcutSetting from '../components/CaptureShortcutSetting.vue'
 import { formatCaptureShortcut } from '../settings/capture-shortcut'
 import type { AppSettings, AppState, EditorPreferences, SettingsPatch } from '../shared'
 
+defineEmits<{ close: [] }>()
 const api = window.fanhua
 const [modal, ModalHolder] = Modal.useModal()
 const state = ref<AppState>()
@@ -320,14 +332,6 @@ async function changeLocalSend(reset = false) {
     if (!disposed) savingKey.value = ''
   }
 }
-async function hide() {
-  if (savingKey.value) return
-  try {
-    await api?.closeWindow()
-  } catch (cause) {
-    error.value = reason(cause, '关闭设置窗口失败，请重试')
-  }
-}
 onMounted(() => {
   unsubscribe = api?.onSettingsChanged(value => {
     if (!disposed) accept(value)
@@ -345,24 +349,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="settings-window">
+  <section class="settings-page" aria-label="设置">
     <ModalHolder />
-    <header class="titlebar drag-region">
-      <div class="app-title">
-        <FlowerLogo :size="22" />
-        <h1>繁花有图 <span>设置</span></h1>
-        <small v-if="state">{{ state.version }}</small>
-      </div>
+    <header class="settings-header drag-region">
       <button
         type="button"
-        class="icon-button danger no-drag"
-        aria-label="关闭设置"
-        title="关闭设置，继续在系统托盘运行"
-        :disabled="!!savingKey"
-        @click="hide"
+        class="icon-button no-drag"
+        aria-label="返回历史记录"
+        title="返回历史记录"
+        @click="$emit('close')"
       >
-        <X :size="17" />
+        <ArrowLeft :size="17" />
       </button>
+      <h2>设置</h2>
+      <span class="save-status" role="status"
+        ><LoaderCircle v-if="savingKey" :size="13" class="spinning" /><Check v-else-if="saved && !error" :size="13" />{{
+          savingKey ? '正在保存…' : error ? '请检查下方提示' : saved ? '已保存' : '更改会自动保存'
+        }}</span
+      >
     </header>
     <div v-if="error" class="error-banner" role="alert">
       <span>{{ error }}</span><button type="button" aria-label="关闭错误提示" @click="error = ''">
@@ -831,61 +835,33 @@ onBeforeUnmount(() => {
         </div>
       </ATabPane>
     </ATabs>
-    <footer class="settings-footer">
-      <span class="save-status" role="status"
-        ><LoaderCircle v-if="savingKey" :size="13" class="spinning" /><Check v-else-if="saved && !error" :size="13" />{{
-          savingKey ? '正在保存…' : error ? '请检查上方提示' : saved ? '已保存' : '更改会自动保存'
-        }}</span
-      ><span class="tray-note">关闭后继续在托盘运行</span
-      ><AButton size="small" aria-label="完成设置并关闭" :disabled="!!savingKey" @click="hide">关闭设置</AButton>
-    </footer>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.settings-window {
+.settings-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
+  min-width: 0;
+  min-height: 0;
   background: #faf9fc;
   color: #41394a;
   font-size: 12px;
 }
-.titlebar {
+.settings-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 45px;
+  gap: 9px;
   flex-shrink: 0;
-  padding: 0 10px 0 16px;
+  height: 48px;
+  padding: 0 150px 0 14px;
   background: #fff;
-  border-bottom: 1px solid #e8e3ee;
 }
-.app-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.app-title h1 {
+.settings-header h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
-}
-.app-title h1 span {
-  margin-left: 8px;
-  color: #83738e;
-  font-weight: 400;
-}
-.app-title small {
-  margin-left: 2px;
-  color: #a296ac;
-  font-size: 10px;
-}
-.titlebar .icon-button {
-  width: 29px;
-  height: 28px;
-  border-radius: 4px;
 }
 .settings-tabs {
   flex: 1;
@@ -914,6 +890,7 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .tab-content {
+  max-width: 760px;
   padding: 7px 22px 20px;
 }
 .setting-row {
@@ -1176,32 +1153,13 @@ onBeforeUnmount(() => {
   margin: 3px 0 0;
   color: #9a8aa5;
 }
-.settings-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  min-height: 48px;
-  padding: 9px 16px;
-  border-top: 1px solid #e7e0ed;
-  background: #f5f1f8;
-  color: #9a8ba5;
-  font-size: 10px;
-}
 .save-status {
   display: flex;
   align-items: center;
   gap: 5px;
+  margin-left: 3px;
   color: #8a7799;
-}
-.tray-note {
-  margin-left: auto;
-}
-.settings-footer :deep(.ant-btn) {
-  height: 28px;
   font-size: 11px;
-  border-radius: 4px;
-  box-shadow: none;
 }
 .error-banner {
   display: flex;
@@ -1243,46 +1201,6 @@ onBeforeUnmount(() => {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@media (max-width: 480px) {
-  .tab-content {
-    padding: 6px 15px 16px;
-  }
-  .settings-tabs :deep(.ant-tabs-nav) {
-    padding: 0 14px;
-  }
-  .settings-tabs :deep(.ant-tabs-tab + .ant-tabs-tab) {
-    margin-left: 17px;
-  }
-  .tab-title {
-    gap: 4px;
-  }
-  .tab-title svg {
-    display: none;
-  }
-  .setting-row {
-    gap: 12px;
-  }
-  .shortcut-control {
-    gap: 6px;
-    flex-direction: column;
-    align-items: flex-end;
-  }
-  .tray-note {
-    display: none;
-  }
-  .settings-footer .save-status {
-    margin-right: auto;
-  }
-  .setting-grid {
-    gap: 0 10px;
-  }
-  .settings-footer {
-    padding: 9px 14px;
-  }
-  .app-title small {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

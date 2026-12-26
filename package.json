@@ -66,6 +66,8 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "build/icon.ico",
+      "build/icon.png",
       "package.json",
       "!node_modules/**/{test,tests,__tests__,fixtures}/**/*",
       "!node_modules/pdfjs-dist/**/*",
@@ -79,6 +81,8 @@
       "!node_modules/@huggingface/transformers/dist/*.map"
     ],
     "asarUnpack": [
+      "build/icon.ico",
+      "build/icon.png",
       "electron/native/**/*",
       "electron/ocr-worker.cjs",
       "electron/translation-worker.cjs",

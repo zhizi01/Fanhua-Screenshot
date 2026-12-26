@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import FlowerLogo from '../components/FlowerLogo.vue'
+import SettingsView from './SettingsView.vue'
 import LibraryCard from '../components/LibraryCard.vue'
 import LibraryRow from '../components/LibraryRow.vue'
 import LibraryNameDialog, { type NameDialog } from '../components/LibraryNameDialog.vue'
@@ -66,6 +67,7 @@ const settings = ref<AppSettings>()
 const version = ref('')
 const loading = ref(true)
 const loadError = ref('')
+const page = ref<'library' | 'settings'>('library')
 const view = ref<LibraryView>({ kind: 'image', scope: 'all' })
 const activeTags = ref<string[]>([])
 const query = ref('')
@@ -230,10 +232,12 @@ function onScroll() {
     limit.value += PAGE_SIZE
 }
 function show(kind: LibraryKind, scope: string) {
+  page.value = 'library'
   view.value = { kind, scope }
   selected.value = new Set()
 }
 function toggleTagFilter(id: string) {
+  page.value = 'library'
   activeTags.value = activeTags.value.includes(id)
     ? activeTags.value.filter(tag => tag !== id)
     : [...activeTags.value, id]
@@ -284,7 +288,13 @@ const copyItem = (id: string) => run(() => api?.copyLibraryItem(id), '已复制�
 const revealItem = (id: string) => run(() => api?.revealLibraryItem(id))
 const capture = () => run(() => api?.startCapture())
 const openFile = () => run(() => api?.openImage())
-const openSettings = () => run(() => api?.openSettings())
+function openSettings() {
+  selected.value = new Set()
+  page.value = 'settings'
+}
+async function followRequestedPage() {
+  if ((await api?.takeRequestedPage()) === 'settings') openSettings()
+}
 function updateSelection(patch: LibraryItemPatch, success = '') {
   const ids = [...selected.value]
   return ids.length ? run(() => api?.updateLibraryItems(ids, patch), success) : undefined
@@ -449,7 +459,12 @@ function moveFocus(event: KeyboardEvent) {
 }
 function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement
-  if (dialog.value || target.closest('input,textarea,.ant-select,.ant-modal-root,.ant-dropdown')) return
+  if (
+    page.value === 'settings' ||
+    dialog.value ||
+    target.closest('input,textarea,.ant-select,.ant-modal-root,.ant-dropdown')
+  )
+    return
   const key = event.key.toLowerCase()
   if (event.ctrlKey && key === 'f') {
     event.preventDefault()
@@ -474,7 +489,9 @@ onMounted(() => {
     unsubscribe.push(
       api.onLibraryChanged(accept),
       api.onSettingsChanged(value => (settings.value = value)),
+      api.onPageRequested(() => void run(followRequestedPage)),
     )
+    void run(followRequestedPage)
     void api
       .getAppState()
       .then(state => (version.value = state.version))
@@ -517,10 +534,12 @@ onBeforeUnmount(() => {
             type="button"
             class="nav-item"
             :class="{
-              active: view.kind === section.kind && view.scope === entry.scope,
+              active: page === 'library' && view.kind === section.kind && view.scope === entry.scope,
               'drop-into': dropTarget?.id === entry.scope,
             }"
-            :aria-current="view.kind === section.kind && view.scope === entry.scope ? 'page' : undefined"
+            :aria-current="
+              page === 'library' && view.kind === section.kind && view.scope === entry.scope ? 'page' : undefined
+            "
             @click="show(section.kind, entry.scope)"
             @dragover="entry.scope !== 'all' && dragOverTarget($event, entry.scope)"
             @dragleave="dropTarget = undefined"
@@ -544,8 +563,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="nav-item"
-              :class="{ active: view.scope === group.id }"
-              :aria-current="view.scope === group.id ? 'page' : undefined"
+              :class="{ active: page === 'library' && view.scope === group.id }"
+              :aria-current="page === 'library' && view.scope === group.id ? 'page' : undefined"
               :title="group.name"
               @click="show(section.kind, group.id)"
             >
@@ -594,7 +613,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="nav-item"
-              :class="{ active: activeTags.includes(tag.id) }"
+              :class="{ active: page === 'library' && activeTags.includes(tag.id) }"
               :aria-pressed="activeTags.includes(tag.id)"
               :title="tag.name"
               @click="toggleTagFilter(tag.id)"
@@ -615,10 +634,19 @@ onBeforeUnmount(() => {
         </section>
       </nav>
       <footer>
-        <button type="button" class="nav-item" @click="openSettings"><Settings2 :size="16" /><span>设置</span></button>
+        <button
+          type="button"
+          class="nav-item"
+          :class="{ active: page === 'settings' }"
+          :aria-current="page === 'settings' ? 'page' : undefined"
+          @click="openSettings"
+        >
+          <Settings2 :size="16" /><span>设置</span>
+        </button>
       </footer>
     </aside>
-    <main>
+    <SettingsView v-if="page === 'settings'" @close="page = 'library'" />
+    <main v-show="page === 'library'">
       <header class="topbar drag-region">
         <h2>{{ viewTitle }}</h2>
         <span class="count">{{ items.length }} 项</span>
