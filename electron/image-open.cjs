@@ -176,11 +176,13 @@ async function readImageFile(file, nativeImage) {
 
 async function readPreviewFile(file, nativeImage) {
   const normalized = validateImagePath(file, true)
-  if (path.extname(normalized).toLowerCase() !== '.pdf') return { image: await readImageFile(normalized, nativeImage) }
+  const name = path.basename(normalized)
+  if (path.extname(normalized).toLowerCase() !== '.pdf')
+    return { image: await readImageFile(normalized, nativeImage), name }
   const bytes = await readBoundedFile(normalized, 'PDF')
   if (!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r\n|\r|\n)/.test(bytes.subarray(0, 16).toString('latin1')))
     throw new Error('文件内容不是有效的 PDF，请检查文件格式')
-  return { pdf: { name: path.basename(normalized), bytes: new Uint8Array(bytes) } }
+  return { pdf: { name, bytes: new Uint8Array(bytes) } }
 }
 
 module.exports = { OPEN_EXTENSIONS, parseEditImageArgs, readPreviewFile }

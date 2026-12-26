@@ -55,9 +55,11 @@ import {
   DocumentHistory,
   hitTest,
   imagePoint,
+  isEdited,
   markerDiameter,
   moveLayer,
   normalizeRect,
+  parseDocument,
   resizeShape,
   sequenceLabel,
   shapeHandleAt,
@@ -164,6 +166,14 @@ let cropGesture:
   { kind: 'draw' | 'move' | 'resize'; handle?: ResizeHandle; origin: Point; rect: Rect; pointerId: number } | undefined
 let baseImage: EditorImage | undefined
 let imageRequest = 0
+const HISTORY_SAVE_DELAY = 1200
+const recorded = ref(false)
+let pdfCover: Uint8Array | undefined
+let historySaveTimer = 0
+let historyPending = false
+let historySave = Promise.resolve()
+let historyWarned = false
+let stopHistoryFlush: (() => void) | undefined
 const CROP_CURSORS: Record<ResizeHandle | 'move', string> = {
   nw: 'nwse-resize',
   se: 'nwse-resize',
@@ -317,6 +327,95 @@ function currentDocument(): EditorDocument {
 function retainCurrentPage() {
   if (pdfSource) pageStates.store(pdfPage.value, { document: currentDocument(), history, saved: saved.value })
 }
+/** Edits reach the local history shortly after the user pauses. */
+function queueHistorySave() {
+  if (!recorded.value) return
+  historyPending = true
+  clearTimeout(historySaveTimer)
+  historySaveTimer = window.setTimeout(() => void flushHistory(), HISTORY_SAVE_DELAY)
+}
+async function encodePng(output: HTMLCanvasElement) {
+  const blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, 'image/png'))
+  output.width = output.height = 0
+  if (!blob) throw new Error('图片编码失败')
+  return new Uint8Array(await blob.arrayBuffer())
+}
+/** The first page, with its annotations, represents a PDF in the history. */
+async function renderCover(source: HTMLImageElement, documentState: EditorDocument) {
+  const page = await composeCanvas(source, documentState)
+  const ratio = Math.min(1, 640 / page.width, 480 / page.height)
+  const output = document.createElement('canvas')
+  output.width = Math.max(1, Math.round(page.width * ratio))
+  output.height = Math.max(1, Math.round(page.height * ratio))
+  const context = output.getContext('2d')!
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(page, 0, 0, output.width, output.height)
+  page.width = page.height = 0
+  return encodePng(output)
+}
+function flushHistory(): Promise<void> {
+  clearTimeout(historySaveTimer)
+  const api = window.fanhua,
+    source = sourceImage.value
+  if (!historyPending || !api || !source) return historySave
+  historyPending = false
+  const documentState = currentDocument()
+  const pages = pdfPageCount.value,
+    firstPage = pdfPage.value === 1
+  retainCurrentPage()
+  const editedPages = pageStates.edited()
+  const pdfDocument = Object.keys(editedPages).length ? JSON.stringify({ pages: editedPages }) : undefined
+  historySave = historySave.then(async () => {
+    try {
+      if (pages) {
+        if (firstPage) pdfCover = await renderCover(source, documentState)
+        await api.saveLibraryEdit({ pages, cover: pdfCover, document: pdfDocument })
+      } else if (isEdited(documentState)) {
+        const png = await encodePng(await composeCanvas(source, documentState))
+        await api.saveLibraryEdit({ png, document: JSON.stringify(documentState) })
+      } else await api.saveLibraryEdit({})
+    } catch (cause) {
+      if (!historyWarned && !disposed) message.warning(`编辑未能保存到历史记录：${actionError(cause, '请重试')}`)
+      historyWarned = true
+    }
+  })
+  return historySave
+}
+function restorePdfRecord(text: string) {
+  try {
+    const { pages } = JSON.parse(text) as { pages: Record<string, EditorDocument> }
+    const documents = Object.entries(pages).map(
+      ([page, value]) => [Number(page), parseDocument(value, defaultWatermark())] as const,
+    )
+    for (const [page, value] of documents)
+      if (Number.isInteger(page) && page >= 1 && page <= pdfPageCount.value) pageStates.restore(page, value)
+  } catch {
+    message.warning('之前的编辑记录无法读取，已打开原文件')
+  }
+}
+async function restoreRecord(text: string) {
+  try {
+    const document = parseDocument(JSON.parse(text), defaultWatermark())
+    if (document.image) {
+      const image = await readImage(document.image.dataUrl)
+      if (disposed || !screenshot.value) return
+      sourceImage.value = image
+      screenshot.value = {
+        ...screenshot.value,
+        dataUrl: document.image.dataUrl,
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+      }
+    }
+    layers.value = document.layers
+    watermark.value = document.watermark
+    // The untouched original stays one undo step away.
+    history.commit(currentDocument())
+    historyTick.value++
+  } catch {
+    message.warning('之前的编辑记录无法读取，已打开原图')
+  }
+}
 async function readImage(dataUrl: string): Promise<HTMLImageElement> {
   const img = new window.Image()
   await new Promise<void>((resolve, reject) => {
@@ -352,6 +451,7 @@ async function navigatePdfPage(page: number) {
   if (target === pdfPage.value) return
   cancelDrag()
   retainCurrentPage()
+  void flushHistory()
   contextMenu.value.open = false
   watermarkRequest++
   resetPageRecognition()
@@ -397,6 +497,7 @@ function commit() {
   history.commit(currentDocument())
   historyTick.value++
   saved.value = false
+  queueHistorySave()
 }
 function queuePaint() {
   cancelAnimationFrame(frame)
@@ -658,6 +759,7 @@ function restore(document: EditorDocument) {
   saved.value = false
   const target = document.image || baseImage
   if (target && screenshot.value && target.dataUrl !== screenshot.value.dataUrl) void replaceSourceImage(target)
+  else queueHistorySave()
 }
 /** Swap the editor's source picture (crop / undo crop). OCR results refer to
  * the previous pixels and are recomputed when the panel is open. */
@@ -669,6 +771,7 @@ async function replaceSourceImage(image: EditorImage) {
     screenshot.value = { ...screenshot.value, dataUrl: image.dataUrl, width: image.width, height: image.height }
     sourceImage.value = img
     if (tool.value === 'crop') cropRect.value = { x: 0, y: 0, width: image.width, height: image.height }
+    queueHistorySave()
     resetPageRecognition()
     await nextTick()
     fit()
@@ -1583,6 +1686,7 @@ watch(
   },
 )
 onMounted(async () => {
+  stopHistoryFlush = window.fanhua?.onLibraryFlush(flushHistory)
   window.addEventListener('keydown', keyDown)
   window.addEventListener('blur', cancelDrag)
   window.addEventListener('wheel', wheel, { passive: false })
@@ -1597,6 +1701,7 @@ onMounted(async () => {
     await loadPreferences()
     const initial = await window.fanhua.getPreview()
     if (disposed) return
+    recorded.value = !!initial.recorded || !!preferences.value?.historyEnabled
     originalScreenshot = { ...initial, pdf: undefined }
     screenshot.value = initial
     if (initial.pdf) {
@@ -1625,6 +1730,17 @@ onMounted(async () => {
     screenshot.value.height = img.naturalHeight
     if (!pdfSource)
       baseImage = { dataUrl: screenshot.value.dataUrl, width: img.naturalWidth, height: img.naturalHeight }
+    if (pdfSource) {
+      if (initial.document) restorePdfRecord(initial.document)
+      const state = pageStates.get(1)
+      const document = copyPageDocument(state.document)
+      layers.value = document.layers
+      watermark.value = document.watermark
+      history = state.history
+      historyTick.value++
+      if (recorded.value) pdfCover = await renderCover(img, document)
+    } else if (initial.document) await restoreRecord(initial.document)
+    if (disposed) return
     loading.value = false
     await nextTick()
     if (screenshot.value.initialEditing) await toggleEditing()
@@ -1645,6 +1761,8 @@ onBeforeUnmount(() => {
   ocrRequest++
   watermarkRequest++
   imageRequest++
+  clearTimeout(historySaveTimer)
+  stopHistoryFlush?.()
   if (pdfSaveJob) void window.fanhua?.cancelPdfSave(pdfSaveJob).catch(() => {})
   void pdfSource?.destroy().catch(() => {})
   window.removeEventListener('keydown', keyDown)
@@ -1669,8 +1787,8 @@ onBeforeUnmount(() => {
           <Minus :size="16" /></button
         ><button
           class="icon-button danger"
-          aria-label="关闭窗口不保存"
-          title="关闭窗口，不自动保存"
+          aria-label="关闭窗口"
+          :title="recorded ? '关闭窗口，编辑保留在主界面的历史记录中' : '关闭窗口，不自动保存'"
           :disabled="!isDesktop"
           @click="close"
         >

@@ -64,5 +64,28 @@ contextBridge.exposeInMainWorld(
     listWatermarkPresets: () => ipcRenderer.invoke('watermark:list-presets'),
     saveWatermarkPreset: preset => ipcRenderer.invoke('watermark:save-preset', preset),
     deleteWatermarkPreset: id => ipcRenderer.invoke('watermark:delete-preset', id),
+    getLibrary: () => ipcRenderer.invoke('library:get'),
+    onLibraryChanged: callback => {
+      const listener = (_event, snapshot) => callback(snapshot)
+      ipcRenderer.on('library:changed', listener)
+      return () => ipcRenderer.removeListener('library:changed', listener)
+    },
+    openLibraryItem: (id, editing) => ipcRenderer.invoke('library:open', id, editing),
+    copyLibraryItem: id => ipcRenderer.invoke('library:copy', id),
+    revealLibraryItem: id => ipcRenderer.invoke('library:reveal', id),
+    updateLibraryItems: (ids, patch) => ipcRenderer.invoke('library:update-items', ids, patch),
+    deleteLibraryItems: ids => ipcRenderer.invoke('library:delete-items', ids),
+    saveLibraryGroup: group => ipcRenderer.invoke('library:save-group', group),
+    deleteLibraryGroup: id => ipcRenderer.invoke('library:delete-group', id),
+    orderLibraryGroups: (kind, ids) => ipcRenderer.invoke('library:order-groups', kind, ids),
+    saveLibraryTag: tag => ipcRenderer.invoke('library:save-tag', tag),
+    deleteLibraryTag: id => ipcRenderer.invoke('library:delete-tag', id),
+    countExpiredHistory: days => ipcRenderer.invoke('library:count-expired', days),
+    saveLibraryEdit: edit => ipcRenderer.invoke('library:save-edit', edit),
+    onLibraryFlush: callback => {
+      const listener = () => void Promise.resolve(callback()).finally(() => ipcRenderer.invoke('library:flushed'))
+      ipcRenderer.on('library:flush', listener)
+      return () => ipcRenderer.removeListener('library:flush', listener)
+    },
   }),
 )

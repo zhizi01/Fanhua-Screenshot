@@ -13,6 +13,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   imageFormat: 'png',
   imageQuality: 92,
   pdfScope: 'all',
+  historyEnabled: true,
+  historyRetentionDays: 30,
   editor: Object.freeze({
     font: 'Microsoft YaHei UI',
     size: 28,
@@ -56,6 +58,8 @@ const validators = {
   imageFormat: value => ['png', 'jpeg', 'webp', 'bmp', 'pdf'].includes(value),
   imageQuality: value => numeric(value, 10, 100),
   pdfScope: value => ['all', 'current'].includes(value),
+  historyEnabled: value => typeof value === 'boolean',
+  historyRetentionDays: value => [0, 7, 30, 90, 180, 365].includes(value),
 }
 
 function validatePatch(patch) {

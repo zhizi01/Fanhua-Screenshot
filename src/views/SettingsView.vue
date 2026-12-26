@@ -3,19 +3,21 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Button as AButton,
   InputNumber as AInputNumber,
+  Modal,
   Select as ASelect,
   Slider as ASlider,
   Switch as ASwitch,
   TabPane as ATabPane,
   Tabs as ATabs,
 } from 'ant-design-vue'
-import { Check, FolderOpen, LoaderCircle, RefreshCw, Save, Settings2, Share2, Type, X } from 'lucide-vue-next'
+import { Check, FolderOpen, History, LoaderCircle, RefreshCw, Save, Settings2, Share2, Type, X } from 'lucide-vue-next'
 import FlowerLogo from '../components/FlowerLogo.vue'
 import CaptureShortcutSetting from '../components/CaptureShortcutSetting.vue'
 import { formatCaptureShortcut } from '../settings/capture-shortcut'
 import type { AppSettings, AppState, EditorPreferences, SettingsPatch } from '../shared'
 
 const api = window.fanhua
+const [modal, ModalHolder] = Modal.useModal()
 const state = ref<AppState>()
 const settings = ref<AppSettings>()
 const editorDraft = ref<Partial<EditorPreferences>>({})
@@ -57,6 +59,14 @@ const formatOptions = [
   { value: 'webp', label: 'WebP · 轻量图片' },
   { value: 'bmp', label: 'BMP · 位图图片' },
   { value: 'pdf', label: 'PDF · 文档' },
+]
+const retentionOptions = [
+  { value: 7, label: '7 天' },
+  { value: 30, label: '30 天' },
+  { value: 90, label: '90 天' },
+  { value: 180, label: '180 天' },
+  { value: 365, label: '一年' },
+  { value: 0, label: '不自动清理' },
 ]
 const markerOptions = [
   { value: 'number', label: '1、2、3 · 阿拉伯数字' },
@@ -204,6 +214,27 @@ function updateEditor<K extends keyof EditorPreferences>(key: K, value: EditorPr
   if (settings.value?.editor[key] === value) return
   void update({ editor: { [key]: value } }, `editor.${key}`)
 }
+/** A shorter period deletes existing history at once, so state the amount first. */
+async function setRetention(days: number) {
+  if (!api || busy.value) return
+  const apply = () => update({ historyRetentionDays: days }, 'historyRetentionDays')
+  let expired = 0
+  try {
+    expired = await api.countExpiredHistory(days)
+  } catch (cause) {
+    error.value = reason(cause, '无法读取历史记录，保留时间未更改')
+    return
+  }
+  if (!expired) return apply()
+  modal.confirm({
+    title: `将清理 ${expired} 项历史记录`,
+    content: `这些图片超过 ${days} 天未更新，且没有收藏、分组或标签。清理后无法恢复。`,
+    okText: '更改并清理',
+    okType: 'danger',
+    cancelText: '保持原设置',
+    onOk: apply,
+  })
+}
 function commitNumber(key: keyof EditorPreferences) {
   const value = editorDraft.value[key]
   if (typeof value === 'number' && Number.isFinite(value)) updateEditor(key, Math.round(value))
@@ -291,6 +322,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="settings-window">
+    <ModalHolder />
     <header class="titlebar drag-region">
       <div class="app-title">
         <FlowerLogo :size="22" />
@@ -415,7 +447,7 @@ onBeforeUnmount(() => {
             @apply="value => update({ captureShortcut: value }, 'captureShortcut')"
             @retry="retryShortcut"
           />
-          <p class="page-note">截图和打开文件都从系统托盘进入；双击托盘图标可打开设置。</p>
+          <p class="page-note">双击托盘图标可打开主界面；右键托盘图标可截图、打开文件或进入设置。</p>
         </div>
       </ATabPane>
       <ATabPane key="editor">
@@ -645,6 +677,42 @@ onBeforeUnmount(() => {
           <p class="page-note">识别和翻译在本机完成。图片中的识别框和译文仅用于预览，不写入保存文件。</p>
         </div>
       </ATabPane>
+      <ATabPane key="history">
+        <template #tab
+          ><span class="tab-title"><History :size="14" />历史记录</span></template
+        >
+        <div class="tab-content">
+          <div class="setting-row">
+            <div>
+              <label>自动保存历史记录</label>
+              <p>截图和编辑结果保存在本机，可在主界面查看、分组和继续编辑。关闭后不再记录新内容，已有历史不受影响。</p>
+            </div>
+            <ASwitch
+              aria-label="自动保存历史记录"
+              :checked="settings.historyEnabled"
+              :disabled="busy"
+              :loading="savingKey === 'historyEnabled'"
+              @change="value => update({ historyEnabled: Boolean(value) }, 'historyEnabled')"
+            />
+          </div>
+          <div class="setting-row">
+            <div>
+              <label>历史保留时间</label>
+              <p>从最后一次编辑起计算。已收藏、已分组或带标签的图片不会自动清理。</p>
+            </div>
+            <ASelect
+              class="retention-select"
+              aria-label="历史保留时间"
+              :value="settings.historyRetentionDays"
+              :options="retentionOptions"
+              :disabled="busy"
+              :loading="savingKey === 'historyRetentionDays'"
+              @change="value => setRetention(Number(value))"
+            />
+          </div>
+          <p class="page-note">取消收藏、移出分组或移除最后一个标签后，会重新开始计算保留时间。</p>
+        </div>
+      </ATabPane>
       <ATabPane key="sharing">
         <template #tab
           ><span class="tab-title"><Share2 :size="14" />共享</span></template
@@ -802,6 +870,10 @@ onBeforeUnmount(() => {
 }
 .setting-row :deep(.ant-switch) {
   flex-shrink: 0;
+}
+.setting-row .retention-select {
+  flex-shrink: 0;
+  width: 124px;
 }
 .tab-content h2 {
   margin: 20px 0 11px;

@@ -8,7 +8,7 @@ function startupBody(shortcut = 'Alt+A', registered = true) {
     : `Hello，现在繁花有图已经在你的设备中完成了准备。${label} 暂时无法启用，你可以通过托盘菜单发起截图，或在设置中重试快捷键。在不需要我的时候，我会一直休眠哦~`
 }
 
-function createStartupNotifier({ Notification, openSettings, icon, onError = () => {} }) {
+function createStartupNotifier({ Notification, openMain, icon, onError = () => {} }) {
   let attempted = false,
     disposed = false,
     notification
@@ -35,7 +35,7 @@ function createStartupNotifier({ Notification, openSettings, icon, onError = () 
           silent: true,
         })
         notification.on('click', () => {
-          if (!disposed) Promise.resolve().then(openSettings).catch(report)
+          if (!disposed) Promise.resolve().then(openMain).catch(report)
         })
         notification.on('failed', (_event, error) => report(error || new Error('系统未能显示启动通知')))
         notification.show()

@@ -433,6 +433,22 @@ function cloneDocument(document: EditorDocument): EditorDocument {
     ...(document.image ? { image: document.image } : {}),
   }
 }
+export function isEdited(document: EditorDocument) {
+  return document.layers.length > 0 || document.watermark.enabled || !!document.image
+}
+const LAYER_TYPES = ['text', 'marker', 'mosaic', 'arrow', 'rectangle', 'ellipse']
+/** Read a stored document. Throws when it cannot be edited any more. */
+export function parseDocument(value: EditorDocument, watermark: WatermarkConfig): EditorDocument {
+  if (
+    !Array.isArray(value.layers) ||
+    !value.layers.every(
+      layer => LAYER_TYPES.includes(layer?.type) && Number.isFinite(layer.x) && Number.isFinite(layer.y) && !!layer.id,
+    ) ||
+    (value.image && !value.image.dataUrl?.startsWith('data:image/png;base64,'))
+  )
+    throw new Error('编辑记录格式无效')
+  return { ...value, watermark: { ...watermark, ...value.watermark } }
+}
 export class DocumentHistory {
   private states: EditorDocument[]
   private cursor = 0

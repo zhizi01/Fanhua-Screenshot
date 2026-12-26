@@ -28,15 +28,7 @@ function intersectRect(rect, bounds) {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null
 }
 
-function decodePngDataUrl(dataUrl) {
-  if (
-    typeof dataUrl !== 'string' ||
-    dataUrl.length > 128 * 1024 * 1024 ||
-    !/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/.test(dataUrl)
-  ) {
-    throw new Error('图片格式无效，请使用 PNG 图片')
-  }
-  const buffer = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64')
+function pngSize(buffer) {
   if (
     buffer.length < 33 ||
     !buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
@@ -48,7 +40,20 @@ function decodePngDataUrl(dataUrl) {
   if (width < 1 || height < 1 || width > 32768 || height > 32768 || width * height > 100000000) {
     throw new Error('图片尺寸过大，最多支持一亿像素')
   }
+  return { width, height }
+}
+
+function decodePngDataUrl(dataUrl) {
+  if (
+    typeof dataUrl !== 'string' ||
+    dataUrl.length > 128 * 1024 * 1024 ||
+    !/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/.test(dataUrl)
+  ) {
+    throw new Error('图片格式无效，请使用 PNG 图片')
+  }
+  const buffer = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64')
+  pngSize(buffer)
   return buffer
 }
 
-module.exports = { selectionToPixels, intersectRect, decodePngDataUrl }
+module.exports = { selectionToPixels, intersectRect, pngSize, decodePngDataUrl }

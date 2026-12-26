@@ -1,4 +1,4 @@
-import { cloneLayers, DocumentHistory, type EditorDocument } from '../editor/model'
+import { cloneLayers, DocumentHistory, isEdited, type EditorDocument } from '../editor/model'
 import { defaultWatermark } from '../watermark/render'
 
 export interface PdfPageState {
@@ -31,6 +31,20 @@ export class PdfPageStates {
 
   store(page: number, state: PdfPageState) {
     this.pages.set(page, { ...state, document: copyPageDocument(state.document) })
+  }
+
+  /** Pages with changes, ready to serialize. */
+  edited(): Record<number, EditorDocument> {
+    return Object.fromEntries(
+      [...this.pages].filter(([, { document }]) => isEdited(document)).map(([page, { document }]) => [page, document]),
+    )
+  }
+
+  /** The untouched page stays one undo step away. */
+  restore(page: number, document: EditorDocument) {
+    const state = this.get(page)
+    state.document = copyPageDocument(document)
+    state.history.commit(document)
   }
 
   markSaved(pages: number[]) {

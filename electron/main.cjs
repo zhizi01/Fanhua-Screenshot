@@ -15,6 +15,8 @@ const {
   ClipboardItem,
   session,
   utilityProcess,
+  protocol,
+  shell,
 } = require('electron')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -31,15 +33,23 @@ const { createContextMenuService } = require('./context-menu.cjs')
 const { createStartupNotifier } = require('./startup-notification.cjs')
 const { createLoginItemService } = require('./login-item.cjs')
 const { createShortcutService, formatShortcut } = require('./shortcut.cjs')
-const { selectionToPixels, intersectRect } = require('./geometry.cjs')
+const { createLibraryStore } = require('./library.cjs')
+const { selectionToPixels, intersectRect, decodePngDataUrl } = require('./geometry.cjs')
 
 app.setName('繁花有图')
 const APP_ID = 'cn.fanhua.screenshot'
+const MEDIA_SCHEME = 'fanhua-media'
+const HISTORY_CLEANUP_INTERVAL = 6 * 60 * 60 * 1000
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true } }])
 const devUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
 const helper = new NativeHelper()
 const managedWindows = new Map()
 const captures = new Map()
 const previews = new Map()
+// Title and history entry of each preview window; the id stays null until recorded.
+const previewRecords = new Map()
+const previewFlushes = new Map()
+const closingPreviews = new Map()
 const overlayPool = new Map()
 const features = createFeatureHandlers({ app, dialog, nativeImage, clipboard, helper })
 const imageClipboard = createImageClipboard({ clipboard, ClipboardItem, nativeImage })
@@ -58,12 +68,18 @@ const settingsStore = createSettingsStore({
   onChanged: broadcastSettings,
 })
 const loginItem = createLoginItemService({ app })
+const library = createLibraryStore({
+  directory: path.join(app.getPath('userData'), 'library'),
+  onChanged: snapshot => broadcast(['main'], 'library:changed', snapshot),
+})
 const translation = createTranslationService({
   modelRoot: app.isPackaged
     ? path.join(process.resourcesPath, 'translation')
     : path.join(__dirname, '..', 'resources', 'translation'),
   forkProcess: (file, options) => utilityProcess.fork(file, [], options),
 })
+let mainWindow = null
+let mainSize = { width: 1180, height: 760 }
 let settingsWindow = null
 let startupNotifier = null
 let tray = null
@@ -72,6 +88,8 @@ let quitting = false
 let shutdownReady = false
 let poolRefreshTimer = null
 let monitorCache = null
+let historyTimer = null
+let historyErrorShown = false
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 
@@ -143,7 +161,9 @@ function makeWindow(view, options = {}) {
   win.webContents.on('render-process-gone', () => {
     translation.cancelOwner(webContentsId)
     void pdfService.cancelOwner(webContentsId).catch(console.error)
+    previewFlushes.get(webContentsId)?.()
   })
+  if (view === 'preview') win.on('close', event => closePreview(event, win))
   if (view === 'capture') {
     watchCaptureWindow(
       win,
@@ -160,6 +180,8 @@ function makeWindow(view, options = {}) {
     void pdfService.cancelOwner(webContentsId).catch(console.error)
     managedWindows.delete(webContentsId)
     previews.delete(webContentsId)
+    previewRecords.delete(webContentsId)
+    previewFlushes.get(webContentsId)?.()
     const capture = captures.get(webContentsId)
     captures.delete(webContentsId)
     if (capture && captureSession === capture.session && !capture.session.finishing) cancelCapture()
@@ -174,12 +196,12 @@ function makeWindow(view, options = {}) {
     }
     win.webContents.on('render-process-gone', discardOverlay)
     win.on('unresponsive', discardOverlay)
-  } else if (view === 'settings') {
-    const discardSettings = () => {
+  } else if (view === 'settings' || view === 'main') {
+    const discard = () => {
       if (!win.isDestroyed()) win.destroy()
     }
-    win.webContents.on('render-process-gone', discardSettings)
-    win.on('unresponsive', discardSettings)
+    win.webContents.on('render-process-gone', discard)
+    win.on('unresponsive', discard)
   }
   return win
 }
@@ -193,14 +215,49 @@ async function loadView(win, view) {
   } else await win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: { view } })
 }
 
+function revealWindow(win) {
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+async function openMain() {
+  if (quitting) return
+  if (mainWindow && !mainWindow.isDestroyed()) return revealWindow(mainWindow)
+  const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const width = Math.min(mainSize.width, work.width),
+    height = Math.min(mainSize.height, work.height)
+  const win = makeWindow('main', {
+    x: Math.round(work.x + (work.width - width) / 2),
+    y: Math.round(work.y + (work.height - height) / 2),
+    width,
+    height,
+    minWidth: Math.min(860, work.width),
+    minHeight: Math.min(540, work.height),
+    frame: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#ffffff', symbolColor: '#5b5268', height: 48 },
+    backgroundColor: '#ffffff',
+  })
+  mainWindow = win
+  win.on('close', () => {
+    mainSize = win.getNormalBounds()
+  })
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
+  try {
+    await loadView(win, 'main')
+    if (!win.isDestroyed()) revealWindow(win)
+  } catch (error) {
+    if (!win.isDestroyed()) win.destroy()
+    throw error
+  }
+}
+
 async function openSettings() {
   if (quitting) return
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    if (settingsWindow.isMinimized()) settingsWindow.restore()
-    settingsWindow.show()
-    settingsWindow.focus()
-    return
-  }
+  if (settingsWindow && !settingsWindow.isDestroyed()) return revealWindow(settingsWindow)
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(660, work.width),
     height = Math.min(640, work.height)
@@ -242,6 +299,7 @@ function updateTray() {
   tray.setToolTip(`繁花有图 · ${label} ${shortcutRegistered ? '截图' : '未启用'}`)
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      { label: '打开主界面', click: () => void openMain().catch(showError) },
       { label: '开始截图', accelerator: shortcut, click: () => void startCapture().catch(showError) },
       { label: '设置…', click: () => void openSettings().catch(showError) },
       { label: '打开图片 / PDF…', click: () => void openImage().catch(showError) },
@@ -267,16 +325,126 @@ function registerShortcut() {
   shortcutService.retry()
 }
 
-function broadcastSettings(settings) {
+function broadcast(views, channel, value) {
   for (const { win, view } of managedWindows.values()) {
-    if (['settings', 'preview'].includes(view) && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    if (views.includes(view) && !win.isDestroyed() && !win.webContents.isDestroyed()) {
       try {
-        win.webContents.send('settings:changed', settings)
+        win.webContents.send(channel, value)
       } catch {
         /* Window closed during broadcast. */
       }
     }
   }
+}
+
+function broadcastSettings(settings) {
+  broadcast(['main', 'settings', 'preview'], 'settings:changed', settings)
+  void cleanHistory()
+}
+
+function cleanHistory() {
+  // Unreadable settings fall back to the default period. Never delete then:
+  // the user may have chosen to keep everything.
+  if (quitting || settingsStore.getError()) return Promise.resolve()
+  const open = new Set([...previewRecords.values()].map(entry => entry.id))
+  return library
+    .cleanup(settingsStore.snapshot().historyRetentionDays, open)
+    .catch(error => console.warn('历史记录清理未完成:', error))
+}
+
+/** Record a picture without delaying the capture; report a failing disk once. */
+function recordHistory(add) {
+  if (!settingsStore.snapshot().historyEnabled) return null
+  const { id, saved } = add()
+  saved.catch(error => {
+    console.warn('历史记录保存失败:', error)
+    if (!historyErrorShown) showError(new Error(`本次内容未能保存到历史记录。${error.message}`))
+    historyErrorShown = true
+  })
+  return id
+}
+
+/** A selection snapped to a window is easier to find by that window's title. */
+function selectedWindowTitle(windows, rect) {
+  const match = windows.find(item => ['x', 'y', 'width', 'height'].every(key => Math.abs(item[key] - rect[key]) <= 1))
+  return typeof match?.title === 'string' ? match.title : ''
+}
+
+/** Ask a preview to write its latest edits before the window disappears. */
+function flushPreview(win) {
+  const id = win.webContents.id
+  return new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer)
+      previewFlushes.delete(id)
+      resolve()
+    }
+    const timer = setTimeout(finish, 15000)
+    previewFlushes.set(id, finish)
+    win.webContents.send('library:flush')
+  })
+}
+
+function closePreview(event, win) {
+  if (quitting) return
+  event.preventDefault()
+  if (closingPreviews.has(win)) return
+  win.hide()
+  closingPreviews.set(
+    win,
+    flushPreview(win).finally(() => {
+      closingPreviews.delete(win)
+      if (!win.isDestroyed()) win.destroy()
+    }),
+  )
+}
+
+async function openLibraryItem(id, editing) {
+  for (const [contentsId, entry] of previewRecords) {
+    if (entry.id !== id) continue
+    const win = managedWindows.get(contentsId)?.win
+    if (closingPreviews.has(win)) await closingPreviews.get(win)
+    else if (win) return revealWindow(win)
+  }
+  const { kind, data, document, title } = await library.read(id)
+  if (kind === 'pdf')
+    return openPreviewDocument(
+      { pdf: { name: title, bytes: new Uint8Array(data) } },
+      { editing, document, libraryId: id },
+    )
+  await openPreview(nativeImage.createFromBuffer(data), {
+    editing,
+    dataUrl: `data:image/png;base64,${data.toString('base64')}`,
+    document,
+    title,
+    libraryId: id,
+  })
+}
+
+async function saveLibraryEdit(win, edit) {
+  const preview = previews.get(win.webContents.id),
+    entry = previewRecords.get(win.webContents.id)
+  if (!preview || !entry) throw new Error('图片已关闭')
+  const { pdf } = preview
+  const document = edit?.document
+  const image = pdf ? edit?.cover : edit?.png
+  if ((pdf || document) && !(image instanceof Uint8Array)) throw new Error('编辑后的图片数据无效')
+  const save = id =>
+    pdf
+      ? library.savePdfEdit(id, { cover: Buffer.from(image), document })
+      : document
+        ? library.saveEdit(id, { png: Buffer.from(image), document })
+        : library.clearEdit(id)
+  if (entry.id && (await save(entry.id))) return
+  // Not recorded yet, or deleted in the main window: list the edited file again.
+  entry.id = null
+  if (!document) return
+  entry.id = recordHistory(() =>
+    pdf
+      ? library.addPdf({ bytes: Buffer.from(pdf.bytes), title: entry.title, pages: edit.pages })
+      : library.add({ png: decodePngDataUrl(preview.dataUrl), title: entry.title, origin: 'file' }),
+  )
+  if (entry.id && !(await save(entry.id))) throw new Error('历史记录暂时无法写入')
 }
 
 async function appState() {
@@ -560,7 +728,10 @@ async function startCapture(originWindow) {
   }
 }
 
-async function openPreview(image, { editing = false } = {}) {
+async function openPreview(
+  image,
+  { editing = false, dataUrl = image?.toDataURL(), document, title = '', libraryId = null } = {},
+) {
   if (!image || image.isEmpty()) throw new Error('图片数据为空')
   const size = image.getSize()
   if (size.width * size.height > 100000000) throw new Error('图片尺寸过大，最多支持一亿像素')
@@ -577,12 +748,15 @@ async function openPreview(image, { editing = false } = {}) {
   })
   previews.set(win.webContents.id, {
     id: randomUUID(),
-    dataUrl: image.toDataURL(),
+    dataUrl,
     width: size.width,
     height: size.height,
     createdAt: new Date().toISOString(),
     initialEditing: editing,
+    recorded: !!libraryId,
+    ...(document ? { document } : {}),
   })
+  previewRecords.set(win.webContents.id, { title, id: libraryId })
   try {
     await loadView(win, 'preview')
     if (!win.isDestroyed()) {
@@ -609,8 +783,8 @@ async function openImage(parent) {
   await openPreviewDocument(await readPreviewFile(result.filePaths[0], nativeImage))
 }
 
-async function openPreviewDocument(document, { editing = false } = {}) {
-  if (!document.pdf) return openPreview(document.image, { editing })
+async function openPreviewDocument(source, { editing = false, document, libraryId = null } = {}) {
+  if (!source.pdf) return openPreview(source.image, { editing, title: source.name })
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const width = Math.min(display.workArea.width, 1000),
     height = Math.min(display.workArea.height, 800)
@@ -629,8 +803,11 @@ async function openPreviewDocument(document, { editing = false } = {}) {
     height: 0,
     createdAt: new Date().toISOString(),
     initialEditing: editing,
-    pdf: document.pdf,
+    pdf: source.pdf,
+    recorded: !!libraryId,
+    ...(document ? { document } : {}),
   })
+  previewRecords.set(win.webContents.id, { title: source.pdf.name, id: libraryId })
   try {
     await loadView(win, 'preview')
     if (!win.isDestroyed()) {
@@ -649,7 +826,8 @@ async function handleLaunch(argv, secondary = false) {
     const document = await readPreviewFile(file, nativeImage)
     if (captureSession) finishSession(captureSession)
     await openPreviewDocument(document, { editing: true })
-  } else if (secondary || argv.includes('--show-window') || argv.includes('--show-settings')) await openSettings()
+  } else if (argv.includes('--show-settings')) await openSettings()
+  else if (secondary || argv.includes('--show-window')) await openMain()
 }
 
 function trustedHandler(channel, views, callback) {
@@ -689,7 +867,7 @@ function resizePreview(win, layout) {
 }
 
 function installIpc() {
-  const normal = ['settings', 'preview']
+  const normal = ['main', 'settings', 'preview']
   trustedHandler('app:state', normal, appState)
   trustedHandler('app:settings', normal, openSettings)
   trustedHandler('settings:get', normal, () => settingsStore.get())
@@ -742,18 +920,15 @@ function installIpc() {
     const pixels = selectionToPixels(rect, item.display.bounds, item.image.getSize())
     const image = item.image.crop(pixels)
     if (image.isEmpty()) throw new Error('截图区域为空，请重新选择')
-    if (action === 'copy') {
-      // Write before closing the overlay so a failure keeps the selection.
-      await imageClipboard.copy(image.toDataURL())
-      finishSession(item.session)
-    } else if (action === 'localsend') {
-      // LocalSend discovery may take a moment; hide the frozen desktop first.
-      finishSession(item.session)
-      void localSend.share(undefined, image.toDataURL()).catch(showError)
-    } else {
-      finishSession(item.session)
-      await openPreview(image, { editing: true })
-    }
+    const dataUrl = image.toDataURL()
+    const title = selectedWindowTitle(item.context.windows, rect)
+    // Write before closing the overlay so a failure keeps the selection.
+    if (action === 'copy') await imageClipboard.copy(dataUrl)
+    // LocalSend discovery may take a moment; hide the frozen desktop first.
+    finishSession(item.session)
+    const libraryId = recordHistory(() => library.add({ png: decodePngDataUrl(dataUrl), title }))
+    if (action === 'localsend') void localSend.share(undefined, dataUrl).catch(showError)
+    else if (action === 'edit') await openPreview(image, { editing: true, dataUrl, title, libraryId })
   })
   trustedHandler('preview:get', ['preview'], win => {
     const data = previews.get(win.webContents.id)
@@ -806,6 +981,23 @@ function installIpc() {
   trustedHandler('watermark:list-presets', ['preview'], () => features.listWatermarkPresets())
   trustedHandler('watermark:save-preset', ['preview'], (_win, preset) => features.saveWatermarkPreset(preset))
   trustedHandler('watermark:delete-preset', ['preview'], (_win, id) => features.deleteWatermarkPreset(id))
+  trustedHandler('library:get', ['main'], () => library.get())
+  trustedHandler('library:open', ['main'], (_win, id, editing) => openLibraryItem(id, editing === true))
+  trustedHandler('library:copy', ['main'], async (_win, id) => {
+    const { data } = await library.read(id, true)
+    await imageClipboard.copy(`data:image/png;base64,${data.toString('base64')}`)
+  })
+  trustedHandler('library:reveal', ['main'], (_win, id) => shell.showItemInFolder(library.filePath(id)))
+  trustedHandler('library:update-items', ['main'], (_win, ids, patch) => library.updateItems(ids, patch))
+  trustedHandler('library:delete-items', ['main'], (_win, ids) => library.deleteItems(ids))
+  trustedHandler('library:save-group', ['main'], (_win, group) => library.saveGroup(group))
+  trustedHandler('library:delete-group', ['main'], (_win, id) => library.deleteGroup(id))
+  trustedHandler('library:order-groups', ['main'], (_win, kind, ids) => library.orderGroups(kind, ids))
+  trustedHandler('library:save-tag', ['main'], (_win, tag) => library.saveTag(tag))
+  trustedHandler('library:delete-tag', ['main'], (_win, id) => library.deleteTag(id))
+  trustedHandler('library:count-expired', ['settings'], (_win, days) => library.countExpired(days))
+  trustedHandler('library:save-edit', ['preview'], saveLibraryEdit)
+  trustedHandler('library:flushed', ['preview'], win => previewFlushes.get(win.webContents.id)?.())
 }
 
 // Chromium can reorder Windows commandLine arguments before second-instance.
@@ -817,12 +1009,22 @@ else {
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
     session.defaultSession.setPermissionCheckHandler(() => false)
     await settingsStore.initialize()
+    protocol.handle(MEDIA_SCHEME, async request => {
+      const thumbnail = await library.thumbnail(new URL(request.url).pathname.slice(1))
+      return thumbnail
+        ? new Response(thumbnail.data, {
+            headers: { 'content-type': thumbnail.type, 'cache-control': 'max-age=31536000, immutable' },
+          })
+        : new Response(null, { status: 404 })
+    })
     installIpc()
+    void cleanHistory()
+    historyTimer = setInterval(cleanHistory, HISTORY_CLEANUP_INTERVAL)
     void localSend.initialize().catch(() => {
       /* Sharing retries cleanup without blocking tray startup. */
     })
     tray = new Tray(createIcon())
-    tray.on('double-click', () => void openSettings().catch(showError))
+    tray.on('double-click', () => void openMain().catch(showError))
     shortcutService.initialize(settingsStore.snapshot().captureShortcut)
     void helper.start().catch(() => {
       /* Manual area capture remains available. */
@@ -833,7 +1035,7 @@ else {
     warmOverlays()
     startupNotifier = createStartupNotifier({
       Notification,
-      openSettings,
+      openMain,
       icon: createIcon(),
       onError: error => console.warn('启动通知未显示:', error),
     })
@@ -847,7 +1049,7 @@ else {
   app.on('window-all-closed', () => {
     /* Keep the tray and global shortcut alive. */
   })
-  app.on('activate', () => void readyForActions.then(openSettings).catch(showError))
+  app.on('activate', () => void readyForActions.then(openMain).catch(showError))
   app.on('before-quit', event => {
     if (shutdownReady) return
     // Wait for an in-flight PDF write to close and remove its temporary file
@@ -859,11 +1061,16 @@ else {
     if (captureSession) finishSession(captureSession, false)
     helper.stop()
     clearTimeout(poolRefreshTimer)
+    clearInterval(historyTimer)
     void features.dispose()
     void translation.dispose()
     if (tray) tray.destroy()
     tray = null
-    void Promise.allSettled([pdfService.dispose(), settingsStore.dispose()])
+    const openPreviews = [...managedWindows.values()].filter(
+      ({ win, view }) => view === 'preview' && !win.isDestroyed() && !closingPreviews.has(win),
+    )
+    const edits = Promise.allSettled([...closingPreviews.values(), ...openPreviews.map(({ win }) => flushPreview(win))])
+    void Promise.allSettled([pdfService.dispose(), settingsStore.dispose(), edits.then(() => library.dispose())])
       .then(results => {
         for (const result of results) if (result.status === 'rejected') console.error(result.reason)
       })

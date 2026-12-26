@@ -3,13 +3,14 @@ import { ConfigProvider as AConfigProvider } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import { defineAsyncComponent } from 'vue'
 
-const route = new URLSearchParams(location.search).get('view') || 'settings'
+const route = new URLSearchParams(location.search).get('view') || 'main'
 const views = {
+  main: defineAsyncComponent(() => import('./views/MainView.vue')),
   settings: defineAsyncComponent(() => import('./views/SettingsView.vue')),
   capture: defineAsyncComponent(() => import('./views/CaptureView.vue')),
   preview: defineAsyncComponent(() => import('./views/PreviewView.vue')),
 }
-const view = views[route as keyof typeof views] || views.settings
+const view = views[route as keyof typeof views] || views.main
 </script>
 
 <template>

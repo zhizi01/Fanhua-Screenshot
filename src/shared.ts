@@ -33,6 +33,10 @@ export interface Screenshot {
   createdAt: string
   initialEditing?: boolean
   pdf?: { name: string; bytes: Uint8Array }
+  /** Already listed in the history; edits are written back to that entry. */
+  recorded?: boolean
+  /** Serialized editor document of a history entry that was edited before. */
+  document?: string
 }
 export interface AppState {
   shortcut: string
@@ -76,6 +80,8 @@ export interface AppSettings {
   imageFormat: ImageFormat | 'pdf'
   imageQuality: number
   pdfScope: 'all' | 'current'
+  historyEnabled: boolean
+  historyRetentionDays: number
   editor: EditorPreferences
 }
 export type SettingsPatch = Partial<Omit<AppSettings, 'editor'>> & { editor?: Partial<EditorPreferences> }
@@ -190,6 +196,57 @@ export interface WatermarkPreset {
   config: WatermarkConfig
   updatedAt: string
 }
+export type LibraryKind = 'image' | 'pdf' | 'video'
+export interface LibraryItem {
+  id: string
+  kind: LibraryKind
+  origin: 'capture' | 'file'
+  title: string
+  createdAt: string
+  updatedAt: string
+  width: number
+  height: number
+  bytes: number
+  /** PDF only. */
+  pages: number
+  /** Changes with the picture, so a thumbnail URL can be cached forever. */
+  revision: number
+  edited: boolean
+  favorite: boolean
+  groupId: string | null
+  tagIds: string[]
+}
+export interface LibraryGroup {
+  id: string
+  kind: LibraryKind
+  name: string
+}
+export interface LibraryTag {
+  id: string
+  name: string
+  color: string
+}
+export interface LibrarySnapshot {
+  items: LibraryItem[]
+  groups: LibraryGroup[]
+  tags: LibraryTag[]
+}
+export interface LibraryItemPatch {
+  title?: string
+  groupId?: string | null
+  favorite?: boolean
+  addTagIds?: string[]
+  removeTagIds?: string[]
+}
+export interface LibraryEdit {
+  /** Empty when every change was undone. Holds all edited pages of a PDF. */
+  document?: string
+  /** Finished picture of an image. */
+  png?: Uint8Array
+  /** First page of a PDF, for its thumbnail. */
+  cover?: Uint8Array
+  pages?: number
+}
 export interface DesktopAPI {
   getAppState(): Promise<AppState>
   getSettings(): Promise<AppSettings>
@@ -238,6 +295,21 @@ export interface DesktopAPI {
   listWatermarkPresets(): Promise<WatermarkPreset[]>
   saveWatermarkPreset(preset: { id?: string; name: string; config: WatermarkConfig }): Promise<WatermarkPreset>
   deleteWatermarkPreset(id: string): Promise<void>
+  getLibrary(): Promise<LibrarySnapshot>
+  onLibraryChanged(callback: (snapshot: LibrarySnapshot) => void): () => void
+  openLibraryItem(id: string, editing?: boolean): Promise<void>
+  copyLibraryItem(id: string): Promise<void>
+  revealLibraryItem(id: string): Promise<void>
+  updateLibraryItems(ids: string[], patch: LibraryItemPatch): Promise<void>
+  deleteLibraryItems(ids: string[]): Promise<void>
+  saveLibraryGroup(group: { id?: string; kind: LibraryKind; name: string }): Promise<LibraryGroup>
+  deleteLibraryGroup(id: string): Promise<void>
+  orderLibraryGroups(kind: LibraryKind, ids: string[]): Promise<void>
+  saveLibraryTag(tag: { id?: string; name: string; color: string }): Promise<LibraryTag>
+  deleteLibraryTag(id: string): Promise<void>
+  countExpiredHistory(days: number): Promise<number>
+  saveLibraryEdit(edit: LibraryEdit): Promise<void>
+  onLibraryFlush(callback: () => Promise<void>): () => void
 }
 declare global {
   interface Window {
