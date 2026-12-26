@@ -2,7 +2,7 @@
 
 ## 桌面交互
 
-正式版本 0.27.0 采用桌面工具流程：程序默认只保留系统托盘和全局快捷键，不自动显示主窗口。双击托盘打开主界面，展示截图和编辑历史；设置使用独立的紧凑窗口；截图选区确认后进入独立编辑窗口，工具栏和属性栏默认展开，可以同时保留多张截图。OCR 与中英译文使用图片右侧的独立段落栏，译文同步覆盖原图识别区域；保存格式和水印使用就地弹窗，复制为单独按钮，共享使用紧凑下拉菜单。图片支持 Windows 资源管理器入口和画布内部的右键菜单。
+正式版本 0.28.0 采用桌面工具流程：程序默认只保留系统托盘和全局快捷键，不自动显示主窗口。双击托盘打开主界面，展示截图和编辑历史；设置使用独立的紧凑窗口；截图选区确认后进入独立编辑窗口，工具栏和属性栏默认展开，可以同时保留多张截图。OCR 与中英译文使用图片右侧的独立段落栏，译文同步覆盖原图识别区域；保存格式和水印使用就地弹窗，复制为单独按钮，共享使用紧凑下拉菜单。图片支持 Windows 资源管理器入口和画布内部的右键菜单。
 
 内部路由为 `main`、`settings`、`capture`、`preview`。常规启动不创建主窗口或设置窗口；双击托盘、重复启动或点击启动通知按需创建／聚焦主窗口，托盘菜单、主界面或编辑器齿轮打开设置窗口。
 
@@ -22,6 +22,7 @@
 | 主界面 | `src/views/MainView.vue`、`src/library/view.ts`、`LibraryCard.vue`、`LibraryRow.vue`、`LibraryNameDialog.vue` | 分类导航、筛选排序、选择、拖放、批量操作及分组／标签管理。 |
 | 设置视图 | `src/views/SettingsView.vue` | 启动与系统集成、编辑默认值、保存与识别、LocalSend 路径。 |
 | 截图快捷键 | `electron/shortcut.cjs` | 组合校验与规范化、先注册候选的两阶段切换、失败回滚、托盘状态通知。 |
+| 游戏截图 | `electron/game-window.cjs` | 前台游戏判断、黑屏检测、游戏画面合入屏幕帧。 |
 | 全局偏好 | `electron/settings.cjs`、`context-menu.cjs`、`startup-notification.cjs` | 原子持久化、用户主动注册右键、启动系统通知。 |
 | 截图遮罩 | `src/views/CaptureView.vue`、`src/capture/geometry.ts` | 窗口命中、悬停高亮、框选及选区调整、放大镜取色、确认和取消。 |
 | 预览编辑 | `src/views/PreviewView.vue`、`src/editor/` | 原图坐标中的标注、箭头端点、矩形／椭圆控制点、缩放锚点、文档历史和导出。 |
@@ -55,6 +56,15 @@
 托盘截图菜单的 accelerator、状态菜单和 tooltip 都读取实际快捷键服务状态。启动按保存的组合注册，失败仍可使用托盘截图或更换组合；欢迎通知使用该组合及注册结果，不再写死 Alt + A。设置通知预览随已保存组合更新，修改设置不会重复弹启动通知。
 
 调用依据：[Electron globalShortcut](https://www.electronjs.org/docs/latest/api/global-shortcut)、[Accelerator](https://www.electronjs.org/docs/latest/api/accelerator)。
+
+## 游戏截图
+
+`hotkeyMode` 为 `merged` 时只注册 `captureShortcut`，会话模式为 `auto`；为 `split` 时另一个快捷键服务实例注册 `gameShortcut`，会话模式为 `game`，常规键为 `regular`。两个键的切换与设置保存处于同一事务，相同组合会被拒绝。
+
+- **触发**：原生助手以 `RIDEV_INPUTSINK` 接收键盘 Raw Input，仅在组合匹配时输出事件。主进程等待 120 毫秒，若系统热键已触发则忽略，否则发起截图；助手重启后通过 `onReady` 重新设置组合。
+- **判断**：`foreground` 在遮罩显示前返回前台窗口的类名、程序路径、矩形、全屏状态及光标隐藏／锁定状态。`auto` 由 `isGameWindow` 判断，`game` 直接采用前台窗口。
+- **采集**：优先使用 `desktopCapturer`。游戏区域全黑时重试一次，再依次用 GDI 屏幕复制和 `PrintWindow` 读取，由 `pasteWindow` 合入屏幕帧；全部为黑时视为真实暗场，保留原帧。不使用 Electron 的窗口源，因为它会逐个采集所有窗口，耗时可达数秒。
+- **焦点**：`activate` 释放 `ClipCursor` 并聚焦遮罩；取消或复制后恢复游戏窗口。游戏会话期间的显示器参数变化只调整遮罩尺寸，会话结束后再重建遮罩池。
 
 ## 图片右键入口
 
@@ -262,7 +272,7 @@ Vue 响应式对象不能直接传入 Electron 的隔离桥。截图确认前显
 
 Vite 负责渲染代码；`scripts/dev.mjs` 启动本机开发服务器与 Electron，并在任一进程退出时清理另一个进程。`dev:web` 用于浏览器端界面开发，不提供桌面集成能力。
 
-正式版本 0.27.0 仅发布 Windows x64 程序目录与 NSIS 安装包，输出至 `release/0.27.0/`。`package.json` 限制 `os=win32`，开发、启动、构建与打包前检查 Windows x64；命令显式固定目标，`beforePack` 再校验实际平台和架构。构建复用项目已安装的 `node_modules/electron/dist` 运行库，尚未配置代码签名。
+正式版本 0.28.0 仅发布 Windows x64 程序目录与 NSIS 安装包，输出至 `release/0.28.0/`。`package.json` 限制 `os=win32`，开发、启动、构建与打包前检查 Windows x64；命令显式固定目标，`beforePack` 再校验实际平台和架构。构建复用项目已安装的 `node_modules/electron/dist` 运行库，尚未配置代码签名。
 
 开发与构建入口先执行 `pdf:prepare`，把固定依赖的 PDF.js worker、CMap、字体、WASM 与许可复制到前端资源中。`models:prepare` 下载固定版本翻译资源，`models:check` 仅做本地完整性校验；`pack` 和 `dist` 在打包前自动检查模型。
 

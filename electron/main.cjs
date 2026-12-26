@@ -20,6 +20,8 @@ const {
 } = require('electron')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { promisify } = require('node:util')
+const inflate = promisify(require('node:zlib').inflateRaw)
 const { NativeHelper } = require('./native-helper.cjs')
 const { watchCaptureWindow } = require('./capture-lifecycle.cjs')
 const { createFeatureHandlers } = require('./features.cjs')
@@ -32,8 +34,9 @@ const { createSettingsStore } = require('./settings.cjs')
 const { createContextMenuService } = require('./context-menu.cjs')
 const { createStartupNotifier } = require('./startup-notification.cjs')
 const { createLoginItemService } = require('./login-item.cjs')
-const { createShortcutService, formatShortcut } = require('./shortcut.cjs')
+const { createShortcutService, formatShortcut, shortcutKeyCodes } = require('./shortcut.cjs')
 const { createLibraryStore } = require('./library.cjs')
+const { isGameWindow, gameRegion, isBlackRegion, pasteWindow } = require('./game-window.cjs')
 const { selectionToPixels, intersectRect, decodePngDataUrl } = require('./geometry.cjs')
 
 app.setName('繁花有图')
@@ -42,7 +45,7 @@ const MEDIA_SCHEME = 'fanhua-media'
 const HISTORY_CLEANUP_INTERVAL = 6 * 60 * 60 * 1000
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true } }])
 const devUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
-const helper = new NativeHelper()
+const helper = new NativeHelper({ onReady: watchGameHotkey, onEvent: onHelperEvent })
 const managedWindows = new Map()
 const captures = new Map()
 const previews = new Map()
@@ -58,14 +61,23 @@ const pdfService = createPdfService({ app, dialog })
 const contextMenu = createContextMenuService({ app })
 const shortcutService = createShortcutService({
   globalShortcut,
-  onCapture: () => void startCapture().catch(showError),
-  onChanged: updateTray,
+  onCapture: () => captureFromHotkey(splitHotkeys() ? 'regular' : 'auto'),
+  onChanged: shortcutsChanged,
+})
+const gameShortcutService = createShortcutService({
+  globalShortcut,
+  onCapture: () => captureFromHotkey('game'),
+  onChanged: shortcutsChanged,
 })
 const settingsStore = createSettingsStore({
   directory: app.getPath('userData'),
   contextMenu,
   shortcut: shortcutService,
-  onChanged: broadcastSettings,
+  gameShortcut: gameShortcutService,
+  onChanged: settings => {
+    broadcastSettings(settings)
+    shortcutsChanged()
+  },
 })
 const loginItem = createLoginItemService({ app })
 const library = createLibraryStore({
@@ -84,6 +96,7 @@ let settingsWindow = null
 let startupNotifier = null
 let tray = null
 let captureSession = null
+let lastHotkeyAt = 0
 let quitting = false
 let shutdownReady = false
 let poolRefreshTimer = null
@@ -292,11 +305,63 @@ function showError(error) {
   void dialog.showMessageBox({ type: 'error', title: '繁花有图', message: '暂时无法完成操作', detail: message })
 }
 
+function splitHotkeys() {
+  return settingsStore.snapshot().hotkeyMode === 'split'
+}
+
+function shortcutsChanged() {
+  updateTray()
+  watchGameHotkey()
+}
+
+/** The combination that starts an in-game capture: its own one, or the shared one. */
+function gameHotkeyState() {
+  return (splitHotkeys() ? gameShortcutService : shortcutService).getState()
+}
+
+/** Arm the raw input fallback for games that suppress system hotkeys. */
+function watchGameHotkey() {
+  if (quitting) return
+  const { shortcut, shortcutRegistered } = gameHotkeyState()
+  void helper
+    .request('hotkey', shortcutRegistered ? shortcutKeyCodes(shortcut) : { key: 0, modifiers: 0 })
+    .catch(error => console.warn('游戏热键备用监听未启用:', error))
+}
+
+function onHelperEvent(event) {
+  if (event !== 'hotkey') return
+  // The system hotkey normally arrives too; step in only when it was suppressed.
+  setTimeout(() => {
+    if (quitting || Date.now() - lastHotkeyAt < 600 || !gameHotkeyState().shortcutRegistered) return
+    captureFromHotkey(splitHotkeys() ? 'game' : 'auto')
+  }, 120)
+}
+
+function captureFromHotkey(mode) {
+  lastHotkeyAt = Date.now()
+  void startCapture(undefined, mode).catch(showError)
+}
+
 function updateTray() {
   if (!tray) return
   const { shortcut, shortcutRegistered } = shortcutService.getState()
   const label = formatShortcut(shortcut)
-  tray.setToolTip(`繁花有图 · ${label} ${shortcutRegistered ? '截图' : '未启用'}`)
+  const game = splitHotkeys() ? gameShortcutService.getState() : null
+  const gameLabel = game && formatShortcut(game.shortcut)
+  const retryItem = (name, registered) => ({
+    label: registered ? `${name} 已启用` : `${name} 未启用 · 点击重试`,
+    enabled: !registered,
+    click: () => {
+      try {
+        registerShortcut()
+      } catch (error) {
+        showError(error)
+      }
+    },
+  })
+  tray.setToolTip(
+    `繁花有图 · ${label} ${shortcutRegistered ? '截图' : '未启用'}${game ? ` · ${gameLabel} ${game.shortcutRegistered ? '游戏截图' : '未启用'}` : ''}`,
+  )
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开主界面', click: () => void openMain().catch(showError) },
@@ -304,17 +369,8 @@ function updateTray() {
       { label: '设置…', click: () => void openSettings().catch(showError) },
       { label: '打开图片 / PDF…', click: () => void openImage().catch(showError) },
       { type: 'separator' },
-      {
-        label: shortcutRegistered ? `${label} 已启用` : `${label} 未启用 · 点击重试`,
-        enabled: !shortcutRegistered,
-        click: () => {
-          try {
-            registerShortcut()
-          } catch (error) {
-            showError(error)
-          }
-        },
-      },
+      retryItem(label, shortcutRegistered),
+      ...(game ? [retryItem(`游戏 ${gameLabel}`, game.shortcutRegistered)] : []),
       { type: 'separator' },
       { label: '退出繁花有图', click: () => app.quit() },
     ]),
@@ -323,6 +379,7 @@ function updateTray() {
 
 function registerShortcut() {
   shortcutService.retry()
+  gameShortcutService.retry()
 }
 
 function broadcast(views, channel, value) {
@@ -465,6 +522,7 @@ async function appState() {
   const login = loginItem.getState()
   return {
     ...shortcutService.getState(),
+    gameShortcut: gameShortcutService.getState(),
     launchAtLogin: login.enabled,
     ...(login.reason ? { launchAtLoginReason: login.reason } : {}),
     version: app.getVersion(),
@@ -561,7 +619,25 @@ function capturePixelSize(display, monitors) {
   return monitor ? { width: monitor.width, height: monitor.height } : { width: bounds.width, height: bounds.height }
 }
 
+function layoutOverlay(win, display) {
+  win.setMaximumSize(display.bounds.width, display.bounds.height)
+  win.setBounds(display.bounds)
+}
+
+// An exclusive fullscreen game gives up its resolution when the overlay takes
+// focus. The frozen frame is still valid, so refit the overlay and carry on.
+function keepGameSession() {
+  const current = captureSession
+  if (!current?.game) return false
+  const displays = new Map(screen.getAllDisplays().map(display => [display.id, display]))
+  if (current.windows.some(item => item.win.isDestroyed() || !displays.has(item.display.id))) return false
+  current.displaysDirty = true
+  for (const item of current.windows) layoutOverlay(item.win, displays.get(item.display.id))
+  return true
+}
+
 function displaysChanged() {
+  if (keepGameSession()) return
   cancelCapture()
   monitorCache = null
   for (const pooled of overlayPool.values()) if (!pooled.win.isDestroyed()) pooled.win.destroy()
@@ -587,7 +663,9 @@ function finishSession(current, restoreWindows = true) {
   if (restoreWindows) {
     for (const win of current.hiddenWindows) if (!win.isDestroyed()) win.showInactive()
     if (current.focusedWindow && !current.focusedWindow.isDestroyed()) current.focusedWindow.focus()
+    if (current.game && current.returnToGame) void activateWindow(current.game.id, true)
   }
+  if (current.displaysDirty) displaysChanged()
 }
 
 function cancelCapture() {
@@ -595,7 +673,66 @@ function cancelCapture() {
   if (current) finishSession(current)
 }
 
-async function startCapture(originWindow) {
+function activateWindow(handle, restore) {
+  return helper.request('activate', { handle, restore }).catch(() => false)
+}
+
+function screenSource(sources, display, displayCount) {
+  return (
+    sources.find(item => item.display_id === String(display.id)) ||
+    (displayCount === 1 && sources.length === 1 ? sources[0] : null)
+  )
+}
+
+/**
+ * Duplicating the screen can return a black game: retry once for a transient
+ * mode switch, then read the game window itself and place it into the frame.
+ */
+async function recoverGameFrame(game, display, displayCount, frame, size, screenBounds) {
+  const region = gameRegion(game, screenBounds, size)
+  if (!region) return frame
+  const usable = image => {
+    if (!image || image.isEmpty()) return false
+    const actual = image.getSize()
+    const visible = gameRegion(game, screenBounds, actual)
+    return !!visible && !isBlackRegion(image.toBitmap(), actual.width, visible)
+  }
+  if (usable(frame)) return frame
+  try {
+    await delay(50)
+    const screens = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: size,
+      fetchWindowIcons: false,
+    })
+    const retried = screenSource(screens, display, displayCount)?.thumbnail
+    if (usable(retried)) return retried
+    const area = intersectRect(game, screenBounds)
+    const { width, height } = area
+    for (const print of [false, true]) {
+      const data = await helper.request('picture', { handle: game.id, ...area, print })
+      const bitmap = data ? await inflate(Buffer.from(data, 'base64')) : null
+      // A genuinely dark scene is black in every source; keep the original frame.
+      if (bitmap?.length !== width * height * 4 || isBlackRegion(bitmap, width, { x: 0, y: 0, width, height })) continue
+      const intact = frame && !frame.isEmpty()
+      const frameSize = intact ? frame.getSize() : size
+      const pixels = intact ? Buffer.from(frame.toBitmap()) : Buffer.alloc(size.width * size.height * 4)
+      if (!intact) for (let alpha = 3; alpha < pixels.length; alpha += 4) pixels[alpha] = 255
+      pasteWindow(pixels, frameSize, bitmap, { width, height }, area.x - screenBounds.x, area.y - screenBounds.y)
+      return nativeImage.createFromBitmap(pixels, { ...frameSize, scaleFactor: 1 })
+    }
+    return frame
+  } catch (error) {
+    console.warn('游戏画面补采未完成:', error)
+    return frame
+  }
+}
+
+/**
+ * mode: 'regular' keeps the desktop flow, 'game' treats the foreground window as
+ * a game, and 'auto' (merged hotkey) decides from the foreground window.
+ */
+async function startCapture(originWindow, mode = 'regular') {
   if (captureSession || quitting) return
   const current = {
     id: randomUUID(),
@@ -604,6 +741,9 @@ async function startCapture(originWindow) {
     hiddenWindows: originWindow instanceof BrowserWindow && originWindow.isVisible() ? [originWindow] : [],
     focusedWindow: BrowserWindow.getFocusedWindow(),
     escapeRegistered: false,
+    game: null,
+    returnToGame: true,
+    displaysDirty: false,
     timer: null,
   }
   captureSession = current
@@ -621,6 +761,11 @@ async function startCapture(originWindow) {
     if (current.hiddenWindows.length) await delay(65)
     if (captureSession !== current) return
     const displays = screen.getAllDisplays()
+    // Ask before any overlay appears; afterwards the game is no longer in front.
+    const foregroundRequest =
+      mode === 'regular'
+        ? Promise.resolve(null)
+        : helper.request('foreground', { excludeProcessId: process.pid }).catch(() => null)
     // Pooled overlays are hidden here and filtered by IsWindowVisible.
     // Visible pinned previews must remain eligible for window snapping.
     const windowsRequest = helper.request('windows').then(
@@ -640,21 +785,33 @@ async function startCapture(originWindow) {
         )
       if (captureSession !== current) return
     }
+    const foreground = await foregroundRequest
+    if (captureSession !== current) return
+    if (foreground && (mode === 'game' || isGameWindow(foreground))) current.game = foreground
     const nativeWindows = await windowsRequest
     if (captureSession !== current) return
+    let gameDisplay = null
+    if (current.game) {
+      const area = display => {
+        const overlap = intersectRect(current.game, screen.dipToScreenRect(null, display.bounds))
+        return overlap ? overlap.width * overlap.height : 0
+      }
+      gameDisplay = displays.reduce((best, display) => (area(display) > area(best) ? display : best))
+    }
     for (const display of displays) {
       const captureSize = captureSizes.get(display.id)
       const sources = sourcesBySize.get(`${captureSize.width}x${captureSize.height}`)
-      const source =
-        sources.find(item => item.display_id === String(display.id)) ||
-        (displays.length === 1 && sources.length === 1 ? sources[0] : null)
-      if (!source || source.thumbnail.isEmpty()) throw new Error('未能读取屏幕画面，请确认屏幕录制权限后重试')
-      const image = source.thumbnail
-      const pixelSize = image.getSize()
       const bounds = display.bounds
       // Clip in physical coordinates first: a window can span monitors with
       // different DPI factors, so converting its whole rect at once is wrong.
       const physicalBounds = process.platform === 'win32' ? screen.dipToScreenRect(null, bounds) : bounds
+      let image = screenSource(sources, display, displays.length)?.thumbnail
+      if (display === gameDisplay) {
+        image = await recoverGameFrame(current.game, display, displays.length, image, captureSize, physicalBounds)
+        if (captureSession !== current) return
+      }
+      if (!image || image.isEmpty()) throw new Error('未能读取屏幕画面，请确认屏幕录制权限后重试')
+      const pixelSize = image.getSize()
       const regions = nativeWindows.data.flatMap(item => {
         const intersection = intersectRect(item, physicalBounds)
         if (!intersection) return []
@@ -715,11 +872,19 @@ async function startCapture(originWindow) {
     )
     if (captureSession !== current) return
     clearTimeout(current.timer)
-    const activeDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-    for (const item of current.windows) item.win.showInactive()
+    const activeDisplay = gameDisplay || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    for (const item of current.windows) {
+      item.win.showInactive()
+      // Borderless games may be topmost themselves; go above them again.
+      if (current.game) {
+        item.win.setAlwaysOnTop(true, 'screen-saver')
+        item.win.moveTop()
+      }
+    }
     const active = current.windows.find(item => item.display.id === activeDisplay.id) || current.windows[0]
     active.win.show()
     active.win.focus()
+    if (current.game) void activateWindow(active.win.getNativeWindowHandle().readBigUInt64LE().toString(), false)
   } catch (error) {
     if (captureSession === current) {
       finishSession(current)
@@ -824,7 +989,10 @@ async function handleLaunch(argv, secondary = false) {
   const file = parseEditImageArgs(argv)
   if (file) {
     const document = await readPreviewFile(file, nativeImage)
-    if (captureSession) finishSession(captureSession)
+    if (captureSession) {
+      captureSession.returnToGame = false
+      finishSession(captureSession)
+    }
     await openPreviewDocument(document, { editing: true })
   } else if (argv.includes('--show-settings')) await openSettings()
   else if (secondary || argv.includes('--show-window')) await openMain()
@@ -879,7 +1047,7 @@ function installIpc() {
   trustedHandler('window:minimize', normal, win => win.minimize())
   trustedHandler('window:close', normal, win => win.close())
   trustedHandler('app:launch-at-login', ['settings'], (_win, enabled) => loginItem.setEnabled(enabled))
-  trustedHandler('capture:start', normal, startCapture)
+  trustedHandler('capture:start', normal, win => startCapture(win))
   trustedHandler('capture:context', ['capture'], win => {
     const item = captures.get(win.webContents.id)
     return item && captureSession === item.session ? item.context : null
@@ -923,6 +1091,7 @@ function installIpc() {
     // Write before closing the overlay so a failure keeps the selection.
     if (action === 'copy') await imageClipboard.copy(dataUrl)
     // LocalSend discovery may take a moment; hide the frozen desktop first.
+    item.session.returnToGame = action === 'copy'
     finishSession(item.session)
     const libraryId = recordHistory(() => library.add({ png: decodePngDataUrl(dataUrl), title }))
     if (action === 'localsend') void localSend.share(undefined, dataUrl).catch(showError)
@@ -1020,7 +1189,9 @@ else {
     })
     tray = new Tray(createIcon())
     tray.on('double-click', () => void openMain().catch(showError))
-    shortcutService.initialize(settingsStore.snapshot().captureShortcut)
+    const { captureShortcut, gameShortcut, hotkeyMode } = settingsStore.snapshot()
+    shortcutService.initialize(captureShortcut)
+    gameShortcutService.initialize(gameShortcut, hotkeyMode === 'split')
     void helper.start().catch(() => {
       /* Manual area capture remains available. */
     })
@@ -1034,7 +1205,11 @@ else {
       icon: createIcon(),
       onError: error => console.warn('启动通知未显示:', error),
     })
-    startupNotifier.show({ enabled: settingsStore.snapshot().startupNotification, ...shortcutService.getState() })
+    startupNotifier.show({
+      enabled: settingsStore.snapshot().startupNotification,
+      ...shortcutService.getState(),
+      game: gameShortcutService.getState(),
+    })
   })
   app.on('second-instance', (_event, argv, _workingDirectory, additionalData) => {
     const launchArgs = Array.isArray(additionalData?.launchArgs) ? additionalData.launchArgs : argv
@@ -1070,10 +1245,12 @@ else {
         for (const result of results) if (result.status === 'rejected') console.error(result.reason)
       })
       .finally(() => {
-        try {
-          shortcutService.dispose()
-        } catch (error) {
-          console.error(error)
+        for (const service of [shortcutService, gameShortcutService]) {
+          try {
+            service.dispose()
+          } catch (error) {
+            console.error(error)
+          }
         }
         try {
           globalShortcut.unregisterAll()

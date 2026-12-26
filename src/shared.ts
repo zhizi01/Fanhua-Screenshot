@@ -38,10 +38,14 @@ export interface Screenshot {
   /** Serialized editor document of a history entry that was edited before. */
   document?: string
 }
-export interface AppState {
+export interface ShortcutState {
   shortcut: string
   shortcutRegistered: boolean
   shortcutReason?: string
+}
+export interface AppState extends ShortcutState {
+  /** Not registered while both captures share one hotkey. */
+  gameShortcut: ShortcutState
   launchAtLogin: boolean
   launchAtLoginReason?: string
   version: string
@@ -73,6 +77,9 @@ export interface EditorPreferences {
 }
 export interface AppSettings {
   captureShortcut: string
+  /** 'merged' starts both captures with captureShortcut. */
+  hotkeyMode: 'merged' | 'split'
+  gameShortcut: string
   startupNotification: boolean
   contextMenuEnabled: boolean
   ocrLanguage: string

@@ -8,6 +8,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   startupNotification: true,
   contextMenuEnabled: false,
   captureShortcut: DEFAULT_SHORTCUT,
+  hotkeyMode: 'merged',
+  gameShortcut: 'Ctrl+F10',
   ocrLanguage: 'auto',
   translationDirection: 'auto',
   imageFormat: 'png',
@@ -51,6 +53,7 @@ const editorValidators = {
   mosaicStrength: value => numeric(value, 4, 64),
 }
 const validators = {
+  hotkeyMode: value => ['merged', 'split'].includes(value),
   startupNotification: value => typeof value === 'boolean',
   contextMenuEnabled: value => typeof value === 'boolean',
   ocrLanguage: value => typeof value === 'string' && /^[A-Za-z0-9-]{2,40}$/.test(value),
@@ -66,7 +69,7 @@ function validatePatch(patch) {
   if (!record(patch)) throw new Error('设置内容无效')
   const clean = {}
   for (const key of Object.keys(patch)) {
-    if (key === 'captureShortcut') clean.captureShortcut = normalizeShortcut(patch[key])
+    if (['captureShortcut', 'gameShortcut'].includes(key)) clean[key] = normalizeShortcut(patch[key])
     else if (key === 'editor') {
       if (!record(patch.editor)) throw new Error('标注默认值无效')
       for (const field of Object.keys(patch.editor)) {
@@ -87,7 +90,14 @@ function merge(current, patch) {
   return { ...current, ...patch, editor: { ...current.editor, ...patch.editor } }
 }
 
-function createSettingsStore({ directory, contextMenu, shortcut, fileSystem = fs, onChanged = () => {} }) {
+function createSettingsStore({
+  directory,
+  contextMenu,
+  shortcut,
+  gameShortcut,
+  fileSystem = fs,
+  onChanged = () => {},
+}) {
   const file = path.join(directory, 'settings.json')
   let value = clone(DEFAULT_SETTINGS),
     ready,
@@ -163,6 +173,13 @@ function createSettingsStore({ directory, contextMenu, shortcut, fileSystem = fs
       await initialize()
       if (stopping) throw new Error('应用正在退出，无法修改设置')
       const next = merge(value, clean)
+      const changesGameHotkey = ['hotkeyMode', 'gameShortcut'].some(key => Object.hasOwn(clean, key))
+      if (
+        next.hotkeyMode === 'split' &&
+        next.gameShortcut === next.captureShortcut &&
+        (changesGameHotkey || Object.hasOwn(clean, 'captureShortcut'))
+      )
+        throw new Error('分割热键时，常规截图与游戏截图不能使用相同的快捷键')
       const previous = value,
         transactions = []
       let phase = 'prepare',
@@ -173,6 +190,10 @@ function createSettingsStore({ directory, contextMenu, shortcut, fileSystem = fs
         if (Object.hasOwn(clean, 'captureShortcut')) {
           if (!shortcut) throw new Error('截图快捷键服务尚未准备完成')
           transactions.push(await shortcut.beginChange(clean.captureShortcut))
+        }
+        if (changesGameHotkey) {
+          if (!gameShortcut) throw new Error('游戏截图快捷键服务尚未准备完成')
+          transactions.push(await gameShortcut.beginChange(next.gameShortcut, next.hotkeyMode === 'split'))
         }
         phase = 'persist'
         await persist(next)

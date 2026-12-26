@@ -4,6 +4,8 @@ import {
   Button as AButton,
   InputNumber as AInputNumber,
   Modal,
+  RadioButton as ARadioButton,
+  RadioGroup as ARadioGroup,
   Select as ASelect,
   Slider as ASlider,
   Switch as ASwitch,
@@ -53,6 +55,13 @@ const languageOptions = computed(() => {
 })
 const lossy = computed(() => settings.value?.imageFormat === 'jpeg' || settings.value?.imageFormat === 'webp')
 const savedShortcutLabel = computed(() => formatCaptureShortcut(settings.value?.captureShortcut || 'Alt+A'))
+const DEFAULT_GAME_SHORTCUT = 'Ctrl+F10'
+/** Keeps the game editor open when its first combination turned out to be taken. */
+const splitRequested = ref(false)
+const splitHotkeys = computed(() => settings.value?.hotkeyMode === 'split' || splitRequested.value)
+const savedGameShortcutLabel = computed(() =>
+  settings.value?.hotkeyMode === 'split' ? formatCaptureShortcut(settings.value.gameShortcut) : '',
+)
 const formatOptions = [
   { value: 'png', label: 'PNG · 无损图片' },
   { value: 'jpeg', label: 'JPEG · 照片图片' },
@@ -184,7 +193,8 @@ async function update(patch: SettingsPatch, key: string) {
   savingKey.value = key
   error.value = ''
   saved.value = false
-  if (key !== 'captureShortcut') accept({ ...previous, ...patch, editor: { ...previous.editor, ...patch.editor } })
+  const hotkeyChange = ['captureShortcut', 'gameShortcut', 'hotkeyMode'].includes(key)
+  if (!hotkeyChange) accept({ ...previous, ...patch, editor: { ...previous.editor, ...patch.editor } })
   try {
     const result = await api.updateSettings(patch)
     if (!disposed) {
@@ -204,11 +214,25 @@ async function update(patch: SettingsPatch, key: string) {
     }
   } finally {
     if (!disposed) {
-      if (key === 'captureShortcut') await refreshState()
+      if (hotkeyChange) await refreshState()
       else void refreshState()
       savingKey.value = ''
     }
   }
+}
+async function setHotkeyMode(mode: 'merged' | 'split') {
+  if (!settings.value || busy.value) return
+  splitRequested.value = mode === 'split'
+  if (mode === settings.value.hotkeyMode) return
+  if (mode === 'merged') return update({ hotkeyMode: mode }, 'hotkeyMode')
+  const { captureShortcut, gameShortcut } = settings.value
+  const candidate =
+    gameShortcut !== captureShortcut
+      ? gameShortcut
+      : captureShortcut === DEFAULT_GAME_SHORTCUT
+        ? 'Ctrl+F9'
+        : DEFAULT_GAME_SHORTCUT
+  await update({ hotkeyMode: mode, gameShortcut: candidate }, 'hotkeyMode')
 }
 function updateEditor<K extends keyof EditorPreferences>(key: K, value: EditorPreferences[K]) {
   if (settings.value?.editor[key] === value) return
@@ -392,8 +416,9 @@ onBeforeUnmount(() => {
             <div>
               <strong>繁花有图</strong>
               <p>
-                Hello，现在繁花有图已经在你的设备中完成了准备，随时可以通过{{ savedShortcutLabel }}
-                发起截图。在不需要我的时候，我会一直休眠哦~
+                Hello，现在繁花有图已经在你的设备中完成了准备，随时可以通过{{ savedShortcutLabel }} 发起截图{{
+                  savedGameShortcutLabel && `（游戏中使用${savedGameShortcutLabel}）`
+                }}。在不需要我的时候，我会一直休眠哦~
               </p>
             </div>
           </details>
@@ -436,7 +461,32 @@ onBeforeUnmount(() => {
           <p v-if="state?.contextMenu.legacyMachine" class="inline-note">
             检测到旧版为所有用户安装的右键菜单，请通过对应范围的新版本安装程序清理旧注册。
           </p>
+          <div class="setting-row">
+            <div>
+              <label>截图热键模式</label>
+              <p>
+                {{
+                  splitHotkeys
+                    ? '常规截图和游戏截图使用各自的快捷键。'
+                    : '使用同一个快捷键，前台是游戏或全屏窗口时自动按游戏方式截图。'
+                }}
+              </p>
+            </div>
+            <ARadioGroup
+              size="small"
+              class="hotkey-mode"
+              aria-label="截图热键模式"
+              :value="splitHotkeys ? 'split' : 'merged'"
+              :disabled="busy"
+              @change="event => setHotkeyMode(event.target.value)"
+            >
+              <ARadioButton value="merged">合并热键</ARadioButton>
+              <ARadioButton value="split">分割热键</ARadioButton>
+            </ARadioGroup>
+          </div>
           <CaptureShortcutSetting
+            :title="splitHotkeys ? '常规截图快捷键' : '截图快捷键'"
+            default-shortcut="Alt+A"
             :saved-shortcut="settings.captureShortcut || 'Alt+A'"
             :active-shortcut="state?.shortcut || settings.captureShortcut || 'Alt+A'"
             :registered="state?.shortcutRegistered"
@@ -447,6 +497,26 @@ onBeforeUnmount(() => {
             @apply="value => update({ captureShortcut: value }, 'captureShortcut')"
             @retry="retryShortcut"
           />
+          <CaptureShortcutSetting
+            v-if="splitHotkeys"
+            title="游戏截图快捷键"
+            description="始终把当前前台窗口当作游戏处理，适用于全屏、无边框和窗口模式。"
+            :default-shortcut="DEFAULT_GAME_SHORTCUT"
+            :saved-shortcut="settings.gameShortcut"
+            :active-shortcut="settings.gameShortcut"
+            :registered="state && settings.hotkeyMode === 'split' && state.gameShortcut.shortcutRegistered"
+            :reason="
+              settings.hotkeyMode === 'split'
+                ? state?.gameShortcut.shortcutReason
+                : '尚未启用，请选择可用的组合并应用。'
+            "
+            :busy="busy"
+            :applying="savingKey === 'gameShortcut'"
+            :retrying="savingKey === 'shortcut'"
+            @apply="value => update({ hotkeyMode: 'split', gameShortcut: value }, 'gameShortcut')"
+            @retry="retryShortcut"
+          />
+          <p class="inline-note">如果游戏以管理员身份运行且按键没有反应，请同样以管理员身份运行繁花有图。</p>
           <p class="page-note">双击托盘图标可打开主界面；右键托盘图标可截图、打开文件或进入设置。</p>
         </div>
       </ATabPane>
@@ -924,6 +994,12 @@ onBeforeUnmount(() => {
 .notification-preview p {
   margin: 4px 0 0;
   color: #817289;
+}
+.hotkey-mode {
+  flex-shrink: 0;
+}
+.hotkey-mode :deep(.ant-radio-button-wrapper) {
+  font-size: 11px;
 }
 .shortcut-control {
   display: flex;

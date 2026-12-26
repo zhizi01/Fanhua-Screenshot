@@ -12,6 +12,9 @@ import {
 } from '../settings/capture-shortcut'
 
 const props = defineProps<{
+  title: string
+  description?: string
+  defaultShortcut: string
   savedShortcut: string
   activeShortcut: string
   registered: boolean | undefined
@@ -27,6 +30,7 @@ const keyInputId = useId()
 const draft = computed(() => buildCaptureShortcut(modifiers.value, mainKey.value))
 const warning = computed(() => captureShortcutWarning(modifiers.value, mainKey.value))
 const unchanged = computed(() => draft.value === props.savedShortcut)
+const defaultLabel = computed(() => formatCaptureShortcut(props.defaultShortcut))
 const activeLabel = computed(() => formatCaptureShortcut(props.activeShortcut))
 const filterKeys = (input: string, option?: { label?: unknown; value?: unknown }) =>
   `${option?.label || ''} ${option?.value || ''}`.toLowerCase().includes(input.toLowerCase())
@@ -49,19 +53,20 @@ function apply() {
 }
 function restore() {
   if (props.busy) return
-  setDraft('Alt+A')
-  if (props.savedShortcut !== 'Alt+A' || !props.registered) emit('apply', 'Alt+A')
+  setDraft(props.defaultShortcut)
+  if (props.savedShortcut !== props.defaultShortcut || !props.registered) emit('apply', props.defaultShortcut)
 }
 </script>
 
 <template>
-  <section class="shortcut-setting" aria-label="截图快捷键">
+  <section class="shortcut-setting" :aria-label="title">
     <div class="shortcut-heading">
-      <label><Keyboard :size="14" />截图快捷键</label
+      <label><Keyboard :size="14" />{{ title }}</label
       ><span class="current-shortcut"
         >当前：<kbd>{{ activeLabel }}</kbd></span
       >
     </div>
+    <p v-if="description" class="shortcut-help">{{ description }}</p>
     <p class="shortcut-state" :class="{ warning: registered === false }" role="status">
       {{
         registered === undefined
@@ -74,7 +79,7 @@ function restore() {
     <div class="shortcut-fields">
       <div class="modifier-field">
         <span class="field-label">修饰键</span>
-        <div class="modifier-options" role="group" aria-label="截图快捷键修饰键">
+        <div class="modifier-options" role="group" :aria-label="`${title}修饰键`">
           <ACheckbox
             v-for="item in shortcutModifiers"
             :key="item.value"
@@ -91,7 +96,7 @@ function restore() {
         ><ASelect
           :id="keyInputId"
           v-model:value="mainKey"
-          aria-label="截图快捷键主键"
+          :aria-label="`${title}主键`"
           show-search
           :filter-option="filterKeys"
           :options="shortcutKeyOptions"
@@ -113,15 +118,15 @@ function restore() {
       >
       <AButton
         size="small"
-        aria-label="恢复Alt + A"
-        :disabled="busy || (savedShortcut === 'Alt+A' && draft === 'Alt+A' && !!registered)"
+        :aria-label="`恢复${defaultLabel}`"
+        :disabled="busy || (savedShortcut === defaultShortcut && draft === defaultShortcut && !!registered)"
         @click="restore"
-        >恢复 Alt + A</AButton
+        >恢复 {{ defaultLabel }}</AButton
       >
       <AButton
         v-if="registered === false"
         size="small"
-        aria-label="重试注册截图快捷键"
+        :aria-label="`重试注册${title}`"
         :disabled="busy"
         :loading="retrying"
         @click="emit('retry')"

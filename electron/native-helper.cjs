@@ -4,7 +4,9 @@ const path = require('node:path')
 const readline = require('node:readline')
 
 class NativeHelper {
-  constructor() {
+  constructor({ onReady = () => {}, onEvent = () => {} } = {}) {
+    this.onReady = onReady
+    this.onEvent = onEvent
     this.child = null
     this.pending = new Map()
     this.nextId = 0
@@ -46,6 +48,11 @@ class NativeHelper {
             ready = true
             clearTimeout(timeout)
             resolve()
+            this.onReady()
+            return
+          }
+          if (message.event) {
+            this.onEvent(message.event)
             return
           }
           const pending = this.pending.get(message.id)

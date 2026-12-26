@@ -60,9 +60,39 @@ function formatShortcut(value) {
     .join(' + ')
 }
 
+const NAMED_KEY_CODES = {
+  Space: 0x20,
+  Tab: 0x09,
+  Enter: 0x0d,
+  Backspace: 0x08,
+  Insert: 0x2d,
+  Delete: 0x2e,
+  Home: 0x24,
+  End: 0x23,
+  PageUp: 0x21,
+  PageDown: 0x22,
+  Up: 0x26,
+  Down: 0x28,
+  Left: 0x25,
+  Right: 0x27,
+  PrintScreen: 0x2c,
+}
+const MODIFIER_BITS = { Alt: 1, Ctrl: 2, Shift: 4, Super: 8 }
+
+/** Windows virtual key and RegisterHotKey modifier bits of a shortcut. */
+function shortcutKeyCodes(value) {
+  const parts = normalizeShortcut(value).split('+')
+  const main = parts.pop()
+  return {
+    key: NAMED_KEY_CODES[main] ?? (main.length === 1 ? main.charCodeAt(0) : 0x6f + Number(main.slice(1))),
+    modifiers: parts.reduce((bits, modifier) => bits | MODIFIER_BITS[modifier], 0),
+  }
+}
+
 function createShortcutService({ globalShortcut, onCapture, onChanged = () => {} }) {
   const owned = new Map()
   let shortcut = DEFAULT_SHORTCUT,
+    enabled = true,
     active = null,
     pending = null,
     initialized = false,
@@ -143,7 +173,7 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
     }
   }
 
-  function beginChange(value) {
+  function beginChange(value, nextEnabled = true) {
     ensureAvailable()
     if (!initialized) throw new Error('快捷键服务尚未准备完成')
     if (pending) throw new Error('正在保存快捷键设置，请稍后重试')
@@ -154,8 +184,8 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
     } catch {
       throw new Error('无法读取原快捷键状态，未修改设置，请稍后重试')
     }
-    const previous = { shortcut, binding: active, registered: previousRegistered, reason }
-    const candidate = next === shortcut && previous.registered ? active : reserve(next)
+    const previous = { shortcut, enabled, binding: active, registered: previousRegistered, reason }
+    const candidate = !nextEnabled ? null : next === shortcut && previous.registered ? active : reserve(next)
     const transaction = { state: 'pending' }
     pending = transaction
     return {
@@ -163,12 +193,13 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
         ensureAvailable()
         if (transaction.state === 'committed') return getState()
         if (transaction.state !== 'pending' || pending !== transaction) throw new Error('快捷键修改已取消，请重新设置')
-        if (!registered(candidate)) throw new Error('候选快捷键已失效，原设置未改变，请重试')
-        if (previous.binding !== candidate && previous.binding?.key !== candidate.key) remove(previous.binding)
+        if (candidate && !registered(candidate)) throw new Error('候选快捷键已失效，原设置未改变，请重试')
+        if (previous.binding !== candidate && previous.binding?.key !== candidate?.key) remove(previous.binding)
         if (previous.binding && previous.binding !== candidate) previous.binding.live = false
         active = candidate
-        candidate.live = true
+        if (candidate) candidate.live = true
         shortcut = next
+        enabled = nextEnabled
         reason = ''
         transaction.state = 'committed'
         pending = null
@@ -185,9 +216,10 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
             active = restored
             if (active) active.live = previous.registered
             shortcut = previous.shortcut
+            enabled = previous.enabled
             reason = previous.reason
           }
-          if (candidate !== restored && owned.get(candidate.key) === candidate) {
+          if (candidate && candidate !== restored && owned.get(candidate.key) === candidate) {
             candidate.live = false
             remove(candidate)
           }
@@ -212,7 +244,7 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
     if (pending) throw new Error('正在保存快捷键设置，请稍后重试')
     let transaction
     try {
-      transaction = beginChange(shortcut)
+      transaction = beginChange(shortcut, enabled)
       transaction.commit()
     } catch (error) {
       let rollbackFailed = false
@@ -226,10 +258,11 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
     }
     return getState()
   }
-  function initialize(value) {
+  function initialize(value, initiallyEnabled = true) {
     ensureAvailable()
     if (initialized) throw new Error('快捷键服务已初始化')
     shortcut = normalizeShortcut(value)
+    enabled = initiallyEnabled
     initialized = true
     return retry()
   }
@@ -252,4 +285,4 @@ function createShortcutService({ globalShortcut, onCapture, onChanged = () => {}
   return { initialize, getState, beginChange, retry, dispose }
 }
 
-module.exports = { DEFAULT_SHORTCUT, normalizeShortcut, formatShortcut, createShortcutService }
+module.exports = { DEFAULT_SHORTCUT, normalizeShortcut, formatShortcut, shortcutKeyCodes, createShortcutService }
