@@ -139,6 +139,7 @@ function restore() {
 
 <style scoped>
 .shortcut-setting {
+  container-type: inline-size;
   padding: 15px 0 12px;
   border-bottom: 1px solid #ece7f0;
 }
@@ -264,5 +265,20 @@ function restore() {
 }
 .shortcut-validation {
   margin-bottom: 0;
+}
+@container (max-width: 480px) {
+  .shortcut-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .modifier-options {
+    min-height: 24px;
+  }
+  .current-shortcut {
+    max-width: 100%;
+  }
+  .main-key-field :deep(.ant-select) {
+    max-width: 100%;
+  }
 }
 </style>

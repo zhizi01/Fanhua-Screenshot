@@ -845,6 +845,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
   background: #faf9fc;
   color: #41394a;
   font-size: 12px;
@@ -855,13 +857,15 @@ onBeforeUnmount(() => {
   gap: 9px;
   flex-shrink: 0;
   height: 48px;
-  padding: 0 150px 0 14px;
+  padding: 0 146px 0 14px;
   background: #fff;
 }
 .settings-header h2 {
+  flex-shrink: 0;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .settings-tabs {
   flex: 1;
@@ -890,19 +894,22 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .tab-content {
-  max-width: 760px;
-  padding: 7px 22px 20px;
+  width: 100%;
+  max-width: 1080px;
+  padding: 8px clamp(14px, 3cqi, 28px) 24px;
 }
 .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 10px 20px;
   min-height: 70px;
   padding: 14px 0;
   border-bottom: 1px solid #ece7f0;
 }
 .setting-row > div:first-child {
+  flex: 1 1 200px;
   min-width: 0;
 }
 .setting-row label {
@@ -1157,9 +1164,13 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   margin-left: 3px;
+  overflow: hidden;
   color: #8a7799;
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .error-banner {
   display: flex;
@@ -1201,6 +1212,67 @@ onBeforeUnmount(() => {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@container (max-width: 600px) {
+  .settings-header {
+    gap: 6px;
+    padding: 0 142px 0 10px;
+  }
+  .settings-header h2 {
+    font-size: 15px;
+  }
+  .settings-tabs :deep(.ant-tabs-nav) {
+    padding: 0 14px;
+  }
+  .settings-tabs :deep(.ant-tabs-tab) {
+    padding: 10px 0;
+  }
+  .settings-tabs :deep(.ant-tabs-tab + .ant-tabs-tab) {
+    margin-left: 14px;
+  }
+  .tab-title {
+    gap: 4px;
+  }
+  .tab-content {
+    padding: 6px 14px 20px;
+  }
+  .setting-row {
+    gap: 10px 14px;
+    min-height: 60px;
+    padding: 12px 0;
+  }
+  .error-banner {
+    padding: 8px 14px;
+  }
+}
+@container (max-width: 480px) {
+  .save-status {
+    font-size: 10px;
+  }
+  .settings-tabs :deep(.ant-tabs-tab + .ant-tabs-tab) {
+    margin-left: 12px;
+  }
+  .tab-title svg {
+    width: 13px;
+    height: 13px;
+  }
+  .setting-row > div:first-child {
+    flex: 1 1 180px;
+  }
+  .setting-grid {
+    gap: 0 12px;
+  }
+}
+@container (max-width: 430px) {
+  .setting-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@container (max-width: 390px) {
+  .tab-title svg {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

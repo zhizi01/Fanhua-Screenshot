@@ -231,15 +231,15 @@ async function openMain() {
     return
   }
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-  const width = Math.min(mainSize.width, work.width),
-    height = Math.min(mainSize.height, work.height)
+  const width = Math.max(640, Math.min(mainSize.width, work.width)),
+    height = Math.max(520, Math.min(mainSize.height, work.height))
   const win = makeWindow('main', {
     x: Math.round(work.x + (work.width - width) / 2),
     y: Math.round(work.y + (work.height - height) / 2),
     width,
     height,
-    minWidth: Math.min(860, work.width),
-    minHeight: Math.min(540, work.height),
+    minWidth: 640,
+    minHeight: 520,
     frame: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#ffffff', symbolColor: '#5b5268', height: 48 },

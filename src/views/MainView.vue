@@ -862,6 +862,9 @@ onBeforeUnmount(() => {
 .main-window {
   display: flex;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #fff;
   font-size: 13px;
 }
@@ -1249,6 +1252,103 @@ main :deep(.ant-btn-icon) {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@media (max-width: 900px) {
+  .sidebar {
+    width: 196px;
+  }
+  .brand {
+    gap: 7px;
+    padding: 0 12px;
+  }
+  .topbar {
+    gap: 7px;
+    padding: 0 144px 0 16px;
+  }
+  .filters {
+    padding: 4px 16px 12px;
+  }
+  .search {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 140px;
+  }
+  .content {
+    padding: 0 12px 76px;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    width: 168px;
+  }
+  .brand {
+    height: 52px;
+    padding: 0 10px;
+  }
+  .brand h1 {
+    font-size: 14px;
+  }
+  .brand small {
+    display: none;
+  }
+  nav {
+    padding: 0 8px 10px;
+  }
+  .sidebar footer {
+    padding: 6px 8px;
+  }
+  .topbar {
+    gap: 6px;
+    padding: 0 142px 0 14px;
+  }
+  .topbar h2 {
+    font-size: 15px;
+  }
+  .count {
+    display: none;
+  }
+  .top-actions {
+    gap: 6px;
+  }
+  main :deep(.ant-btn) {
+    gap: 4px;
+    padding: 0 9px;
+  }
+  .filters {
+    gap: 6px;
+    padding: 4px 14px 10px;
+  }
+  .search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .mode-switch {
+    margin-left: 0;
+  }
+  .layout-select {
+    flex: 1 1 104px;
+    width: auto;
+    min-width: 96px;
+  }
+  .sort-select {
+    flex: 1 1 92px;
+    width: auto;
+    min-width: 88px;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  }
+  .selection-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    padding: 7px 10px;
   }
 }
 </style>

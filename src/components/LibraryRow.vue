@@ -211,4 +211,18 @@ time {
     display: none;
   }
 }
+@media (max-width: 820px) {
+  .row {
+    grid-template-columns: 20px 52px minmax(100px, 1fr) 108px 26px;
+    gap: 8px;
+  }
+  .thumbnail {
+    width: 52px;
+    height: 34px;
+  }
+  .tags,
+  .dimensions {
+    display: none;
+  }
+}
 </style>
