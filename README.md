@@ -8,11 +8,21 @@
 [![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](#安装与使用)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-一款面向 Windows 的开源截图与图片标注工具。启动后驻留系统托盘，按下快捷键即可截图，在独立窗口中完成编辑、文字识别、中英翻译和分享。
+繁花有图，是一款面向 Windows 的开源截图与图片标注工具。启动后驻留系统托盘，按下快捷键即可截图，在独立窗口中完成编辑、文字识别、中英翻译和分享。
 
 基于 **Vite + Vue 3 + Ant Design Vue + lucide-vue-next + Electron** 开发。截图、标注、OCR 与翻译均在本机完成，无需账号、API Key 或额外部署模型服务。
 
 [下载版本](https://github.com/zhizi01/Fanhua-Screenshot/releases) · [反馈问题](https://github.com/zhizi01/Fanhua-Screenshot/issues) · [从源码运行](#开发与构建) · [开源许可](#开源许可)
+
+## 来自 Fanhua 的留言
+各位网友，你们好，我是繁花有图的作者，繁花GG，如果你觉着这款软件对你有用的话，不如给我点击一个 Star 我会非常谢谢你的。
+当前，繁花有图存在以下问题：
+- OCR识别正确率较低，经常性出现滚木内容，目前已经迭代了好几个版本了，但还是没有优化更好。
+- 翻译功能目前只支持中英互译，后续会增加其他语言的翻译。
+- 软件体积过于臃肿，后续会由Agents完全重新Rust化开发，在降低臃肿的情况下提升性能以及优化存储空间消耗、活动内存消耗。
+- 在部分游戏里表现不佳，无法触发截图，比如《星际公民》《Minecraft》（似乎在MC中的作用不如干枯的灌木丛），这里我也在想办法优化。
+
+这些问题，全是作者自己用的时候发现的问题，如果你也发现了什么问题，可以在 Issues 中向我狠狠的发起，我看到了不一定会处理（BUSHI）。
 
 ## 功能概览
 
